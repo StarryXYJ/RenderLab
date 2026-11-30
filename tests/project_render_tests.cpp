@@ -190,7 +190,9 @@ int main(int argc, char** argv)
         Fails([] { renderer::ValidateProjectRequirements(2, true, false, true); }, "Ray Query");
         Fails([] { renderer::ValidateProjectRequirements(4, true, true, false); },
               "ray tracing pipeline");
-        Fails([] { renderer::ValidateProjectRequirements(8, true, true, true); },
+        Fails([] { renderer::ValidateProjectRequirements(8, false, true, true); },
+              "acceleration structures");
+        Fails([] { renderer::ValidateProjectRequirements(16, true, true, true); },
               "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);
         const auto source = std::filesystem::path(argv[3]);
@@ -200,6 +202,28 @@ int main(int argc, char** argv)
         std::filesystem::copy(source.parent_path() / "Assets", root / "Assets",
                               std::filesystem::copy_options::recursive);
         std::filesystem::copy_file(source, root / "project.rlproject");
+        {
+            std::ofstream shader(root / "project-ray-query.hlsl", std::ios::binary);
+            shader << R"(RaytracingAccelerationStructure Scene : register(t0);
+#ifdef SPIRV
+[[vk::image_format("rgba32f")]]
+#endif
+RWTexture2D<float4> Output : register(u1);
+[numthreads(8,8,1)] void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height; Output.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    RayDesc ray; ray.Origin = float3(-2.7, 1.1, 5); ray.Direction = float3(0, 0, -1);
+    ray.TMin = .001; ray.TMax = 100;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
+    while (query.Proceed()) {}
+    Output[id.xy] = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT
+        ? float4(.8,0,0,1) : float4(.3,0,0,1);
+})";
+            if (!shader)
+                throw std::runtime_error("Cannot write project ray query fixture");
+        }
         Logger logger(output / "project-render.log");
         rhi::DeviceOptions deviceOptions;
         deviceOptions.backend =
@@ -441,6 +465,30 @@ RWTexture2D<float4> Output : register(u0);
                 if (runtime->SupportsAccelerationStructures() && runtime->SupportsRayQuery() &&
                     runtime->SupportsRayTracingPipeline())
                 {
+                    renderer.SelectPipeline("test.empty-ray", settings);
+                    renderer.ValidateOptions(settings);
+                    const auto sceneFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                            false, {}, settings);
+                    runtime->Wait(sceneFrame.completion);
+                    std::memcpy(pixel.data(), sceneFrame.sceneHdr->Map().data(), sizeof(pixel));
+                    Require(std::abs(pixel[0] - .8f) < 1e-5f,
+                            "Empty project Ray Query did not hit the scene");
+                    Require(std::ranges::any_of(
+                                sceneFrame.graphSnapshot->passes, [](const auto& pass)
+                                { return pass.name == "Project.EmptyRayScene" && pass.live; }),
+                            "Empty project pipeline did not read scene acceleration");
+                    Require(std::ranges::none_of(
+                                sceneFrame.graphSnapshot->passes, [](const auto& pass)
+                                { return pass.name == "Forward.Opaque" && pass.live; }),
+                            "Empty ray scene unexpectedly rendered Forward");
+                    Require(std::ranges::none_of(sceneFrame.graphSnapshot->passes,
+                                                 [](const auto& pass)
+                                                 {
+                                                     return pass.live &&
+                                                            pass.name.starts_with("RayTracing.") &&
+                                                            pass.name != "RayTracing.BuildTLAS";
+                                                 }),
+                            "Empty ray scene unexpectedly rendered an internal ray tracing pass");
                     renderer.SelectPipeline("test.raytracing", settings);
                     renderer.ValidateOptions(settings);
                     const auto rayFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
@@ -626,11 +674,11 @@ RWTexture2D<float4> Output : register(u0);
                     Require(described.ProjectDefaultPipeline() == "test.blue" &&
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
-                                        "test.blue", "test.deferred", "test.empty", "test.failure",
-                                        "test.history", "test.history-other",
-                                        "test.history-unpublished", "test.hot", "test.no-output",
-                                        "test.pathtracing", "test.raytracing", "test.state",
-                                        "test.state-other"},
+                                        "test.blue", "test.deferred", "test.empty",
+                                        "test.empty-ray", "test.failure", "test.history",
+                                        "test.history-other", "test.history-unpublished",
+                                        "test.hot", "test.no-output", "test.pathtracing",
+                                        "test.raytracing", "test.state", "test.state-other"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});

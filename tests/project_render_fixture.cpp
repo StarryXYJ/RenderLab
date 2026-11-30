@@ -6,6 +6,7 @@
 #include "renderer/project_settings.hpp"
 #include "renderer/project_shader_frame.hpp"
 #include "rendergraph/graph.hpp"
+#include "shader/dxc_compiler.hpp"
 
 #include <cstdio>
 #include <exception>
@@ -183,6 +184,63 @@ int32_t CheckRayScene(void* user, void* opaqueContext, char* error, uint32_t cap
         return 1;
     }
 }
+int32_t CheckEmptyRayScene(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        const renderlab::renderer::ProjectRayScene scene(context.Frame());
+        if (!scene.HasAcceleration() || scene.HasSurfaces())
+            throw std::invalid_argument("Unexpected project ray scene resources");
+        auto& graph = context.Graph();
+        auto& runtime = context.Runtime();
+        const auto pipeline = context.State<renderlab::rhi::Pipeline>(
+            "test.empty-ray.query",
+            [&]
+            {
+                renderlab::shader::DxcCompiler compiler;
+                renderlab::shader::ProgramRequest request;
+                request.entry = {renderlab::rhi::ShaderStage::Compute,
+                                 context.Project().root / "project-ray-query.hlsl", "CSMain"};
+                request.target = context.ShaderTarget();
+                request.targetProfile = "cs_6_5";
+                if (request.target == renderlab::shader::Target::Spirv)
+                    request.defines["SPIRV"] = "1";
+                renderlab::rhi::PipelineDesc desc;
+                desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
+                                                    compiler.Compile(request), "CSMain");
+                desc.layout =
+                    runtime.CreateLayout({{0, renderlab::rhi::BindingKind::AccelerationStructure},
+                                          {1, renderlab::rhi::BindingKind::StorageTexture}});
+                return runtime.CreatePipeline(std::move(desc));
+            });
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        graph.CreateTexture(
+            "Project.EmptyRayOutput",
+            {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false});
+        auto pass = context.Graph().AddComputePass("Project.EmptyRayScene");
+        const auto storage = pass.ReadBuffer(
+            scene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
+        const auto output = pass.WriteTexture("Project.EmptyRayOutput");
+        const auto acceleration = scene.Acceleration();
+        pass.Execute(
+            [=](renderlab::rendergraph::ComputeContext& command)
+            {
+                command.Bind(pipeline);
+                command.BindAccelerationStructure(0, acceleration, storage);
+                command.BindTexture(1, output);
+                command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
+            });
+        context.SetOutput("Project.EmptyRayOutput");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 int32_t BuildHistory(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
@@ -320,6 +378,9 @@ int pathSceneMarker = 0;
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
      nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.empty-ray", RENDERLAB_PROJECT_EMPTY,
+     CheckEmptyRayScene, nullptr,
+     RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
     {sizeof(rl_project_pipeline_builder_v1), "test.no-output", RENDERLAB_PROJECT_EMPTY,
      MissingOutput, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.deferred", RENDERLAB_PROJECT_DEFERRED,
@@ -341,7 +402,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
      BuildState, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.hot", RENDERLAB_PROJECT_EMPTY, BuildHot,
      nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 11, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 12, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {

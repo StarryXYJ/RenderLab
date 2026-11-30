@@ -13,10 +13,13 @@ inline void ValidateProjectRequirements(uint32_t requirements, bool acceleration
 {
     constexpr uint32_t known = RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
                                RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
-                               RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE;
+                               RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
+                               RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION;
     if (requirements & ~known)
         throw std::invalid_argument("Unknown project pipeline requirement");
-    if ((requirements & RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE) && !acceleration)
+    if ((requirements & (RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
+                         RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION)) &&
+        !acceleration)
         throw std::invalid_argument("Project pipeline requires acceleration structures");
     if ((requirements & RENDERLAB_PROJECT_REQUIRE_RAY_QUERY) && !rayQuery)
         throw std::invalid_argument("Project pipeline requires Ray Query");

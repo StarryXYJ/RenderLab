@@ -1456,6 +1456,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     const auto preparationStart = std::chrono::steady_clock::now();
     auto& self = *impl_;
     bool emptyProjectPipeline = false;
+    bool projectSceneAcceleration = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1467,6 +1468,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         if (options.pipeline != ProjectBase(projectPipeline.base))
             throw std::invalid_argument("Project pipeline base does not match the host mode");
         emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;
+        projectSceneAcceleration =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
         if (emptyProjectPipeline && options.view != SceneView::Final &&
             options.view != SceneView::Hdr)
             throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
@@ -1584,9 +1587,10 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     std::vector<const assets::Mesh*> rayMeshSources;
     std::vector<std::string> rayGeometryKeys;
     std::vector<AccelerationScene::Instance> rayInstances;
-    if (rayTracing)
+    if (rayTracing || projectSceneAcceleration)
     {
-        self.EnsureRayQueryProgram();
+        if (rayTracing)
+            self.EnsureRayQueryProgram();
         std::vector<AccelerationScene::Mesh> rayMeshes;
         for (const auto& instance : self.snapshot.allInstances)
         {
@@ -1806,11 +1810,14 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     uint32_t reflectionOutput = 0, reflectionSamples = 0, reflectionSequence = 0;
     std::string temporalSignature;
     uint32_t temporalOutput = 0, temporalFrames = 0;
-    if (rayTracing)
+    if (rayTracing || projectSceneAcceleration)
     {
         preparedAcceleration = self.accelerationScene.Build(graph, std::move(rayInstances));
         frame.rayTracing.scene = preparedAcceleration->topLevel;
         frame.rayTracing.storage = "RayTracing.SceneAS";
+    }
+    if (rayTracing)
+    {
         frame.rayTracing.shadowPipeline = self.rayQueryShadow;
         RayQueryParameters parameters;
         const auto inverse = math::Inverse(self.snapshot.viewProjection);
