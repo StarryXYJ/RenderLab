@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -109,6 +110,20 @@ void WritePfm(const std::filesystem::path& path, const Image& image)
             stream.write(reinterpret_cast<const char*>(rgb.data()), 3 * sizeof(float));
         }
     Require(bool(stream), "Could not write HDR output");
+}
+
+void AddCornellBlocker(scene::Scene& document)
+{
+    auto& objects = document.objects;
+    const auto floor =
+        std::ranges::find_if(objects, [](const auto& object) { return object.name == "floor"; });
+    Require(floor != objects.end(), "Missing Cornell floor fixture");
+    auto blocker = *floor;
+    blocker.id = "eb1103c93d6948baa776c267f3808f84";
+    blocker.name = "rect-light-blocker";
+    blocker.transform.position.y = 2.9f;
+    blocker.transform.scale.y = .02f;
+    objects.push_back(std::move(blocker));
 }
 
 void Measure(rhi::Runtime& runtime, shader::Target shaderTarget,
@@ -227,24 +242,101 @@ void Measure(rhi::Runtime& runtime, shader::Target shaderTarget,
                 "Doubling rect emitter radiance did not double its indirect light contribution");
         Require(Compare(dark, Image(Width * Height)).mse < 1e-10,
                 "Muting the Cornell emitter did not remove its indirect light contribution");
-        auto& objects = renderer.Document().objects;
-        const auto floor = std::ranges::find_if(objects, [](const auto& object)
-                                                { return object.name == "floor"; });
-        Require(floor != objects.end(), "Missing Cornell floor fixture");
-        auto blocker = *floor;
-        blocker.id = "eb1103c93d6948baa776c267f3808f84";
-        blocker.name = "rect-light-blocker";
-        blocker.transform.position.y = 2.9f;
-        blocker.transform.scale.y = .02f;
-        objects.push_back(std::move(blocker));
+        AddCornellBlocker(renderer.Document());
         const auto occluded = capture(true, 256, 999, true);
         Report("Cornell occluded rect indirect", occluded, dark);
         Require(Compare(occluded, dark).luminance < .05 * Compare(unmodified, dark).luminance,
                 "Cornell blocker did not occlude the indirect emitter");
-        objects.pop_back();
+        renderer.Document().objects.pop_back();
         std::cout << "Cornell rect radiance scaling, zero-radiance and occlusion checks passed\n";
     }
 }
+void MeasureDirect(rhi::Runtime& runtime, shader::Target shaderTarget,
+                   const std::filesystem::path& project, const std::filesystem::path& shaders,
+                   const std::filesystem::path& output, std::string_view sceneName)
+{
+    renderer::SceneRenderer renderer(runtime, shaderTarget, project, shaders, sceneName);
+    auto& document = renderer.Document();
+    auto target = runtime.CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
+    auto state = rhi::State::Undefined;
+    renderer::SceneRenderOptions options;
+    renderer.SelectPipeline("restirgi.direct", options);
+    options.sceneHdrDiagnostics = true;
+    const auto capture = [&](bool reference, int32_t seed)
+    {
+        auto settings = std::make_shared<renderer::ProjectSettings>();
+        settings->version = 1;
+        settings->values = {{"restirgi.di-reference", reference}, {"restirgi.di-seed", seed}};
+        options.projectSettings = std::move(settings);
+        const auto frame = renderer.Render(target, state, nullptr, false, {}, options);
+        state = rhi::State::CopySource;
+        runtime.Wait(frame.completion);
+        return Read(frame.sceneHdr);
+    };
+
+    const auto first = capture(true, 1001);
+    const auto second = capture(true, 1002);
+    Image reference(Width * Height), estimate(Width * Height);
+    Accumulate(reference, first, .5f);
+    Accumulate(reference, second, .5f);
+    const auto referenceLuminance = Compare(reference, reference).luminance;
+    Require(referenceLuminance > .001, "Expected direct illumination from sample lights");
+    for (int32_t seed = 1; seed <= 4; ++seed)
+    {
+        constexpr int32_t Frames = 64;
+        Image trial(Width * Height);
+        for (int32_t frame = 0; frame < Frames; ++frame)
+            Accumulate(trial, capture(false, 256 * seed + frame), 1.f / Frames);
+        Report(std::string(sceneName) + " DI seed " + std::to_string(seed), trial, reference);
+        Accumulate(estimate, trial, .25f);
+    }
+    Report(std::string(sceneName) + " DI mean", estimate, reference);
+    Report(std::string(sceneName) + " DI reference A versus B", first, second);
+    Require(std::abs(Compare(estimate, reference).luminance / referenceLuminance - 1) < .08,
+            "Direct-light estimate shifted mean energy by more than 8%");
+    WritePfm(output / "point-and-area-reference.pfm", reference);
+    WritePfm(output / "initial-reservoir.pfm", estimate);
+
+    if (sceneName != "CornellBox.scene")
+        return;
+    for (auto& object : document.objects)
+        if (object.areaLight)
+            object.areaLight->enabled = false;
+    const auto zero = Image(Width * Height);
+    Require(Compare(capture(false, 1), zero).mse == 0, "DI zero-light fixture emitted radiance");
+
+    scene::Object point;
+    point.id = "e23c5639511f40e6b482de077b856679";
+    point.name = "point-light-fixture";
+    point.transform.position = {0, 2.96f, -.1f};
+    point.pointLight = scene::PointLight{{1.f, .53f, .2f}, 12.f, 10.f};
+    const auto pointId = point.id;
+    document.objects.push_back(std::move(point));
+    const auto pointReference = capture(true, 1003);
+    const auto pointEstimate = capture(false, 23);
+    Require(Compare(pointEstimate, pointReference).mse < 1e-10,
+            "Single point lamp did not match the exact direct sum");
+    const auto pointMean = Compare(pointReference, zero).luminance;
+    Require(pointMean > .001, "Single point fixture had no direct light");
+    auto& light = *document.Get(pointId).pointLight;
+    light.intensity *= 2;
+    const auto doubled = capture(false, 23);
+    auto expected = pointReference;
+    Accumulate(expected, pointReference, 1.f);
+    Require(Compare(doubled, expected).mse < 1e-10, "Point lamp did not scale linearly");
+    light.intensity *= .5f;
+    light.range = .01f;
+    Require(Compare(capture(false, 23), zero).mse == 0, "Out-of-range point lamp emitted radiance");
+    light.range = 10.f;
+
+    AddCornellBlocker(document);
+    const auto blocked = capture(false, 23);
+    Report("Cornell blocked DI point", blocked, zero);
+    Require(Compare(blocked, zero).luminance < .05 * pointMean,
+            "Cornell blocker did not occlude the direct point emitter");
+    std::cout << "DI zero-lamp, single point, scaling, range and occlusion checks passed\n";
+}
+
 struct ViewSample
 {
     Image radiance;
@@ -548,7 +640,7 @@ int main(int argc, char** argv)
     {
         Require(argc == 5 || argc == 6, "Expected backend, project, shaders, output and mode");
         const std::string_view mode = argc == 6 ? argv[5] : "reference";
-        Require(mode == "reference" || mode == "reuse" || mode == "performance",
+        Require(mode == "reference" || mode == "reuse" || mode == "performance" || mode == "direct",
                 "Unknown comparison mode");
         const std::string_view backend = argv[1];
         Require(backend == "dx12" || backend == "vulkan", "Unknown backend");
@@ -579,6 +671,11 @@ int main(int argc, char** argv)
                 {
                     std::filesystem::create_directories(directory);
                     MeasureReuse(*runtime, shaderTarget, argv[2], argv[3], directory, scene);
+                }
+                else if (mode == "direct")
+                {
+                    std::filesystem::create_directories(directory);
+                    MeasureDirect(*runtime, shaderTarget, argv[2], argv[3], directory, scene);
                 }
                 else
                 {

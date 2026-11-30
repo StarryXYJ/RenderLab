@@ -21,6 +21,11 @@
 #include <stdexcept>
 #include <vector>
 
+namespace renderlab::restir
+{
+int32_t BuildDirect(void*, void*, char*, uint32_t);
+}
+
 namespace
 {
 struct alignas(16) Parameters
@@ -385,8 +390,12 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.baseline", RENDERLAB_PROJECT_EMPTY,
      BuildBaseline, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES |
+         RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
+    {sizeof(rl_project_pipeline_builder_v1), "restirgi.direct", RENDERLAB_PROJECT_EMPTY,
+     renderlab::restir::BuildDirect, nullptr,
+     RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
          RENDERLAB_PROJECT_REQUIRE_RAY_QUERY}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 1, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 2, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()

@@ -7,7 +7,7 @@
 - **GI 原型已运行。** 每像素四条一次漫反射候选，静止时复用同像素历史。相机运动和空间重连各有默认关闭的预览。双后端 reservoir 与历史专项曾通过，真实场景的能量、运动画质和性能仍待验收。[现有运行与验证入口](../manual/build.md#restir-gi-项目基线)
 - **DI 待实现。** 主表面直接光当前由 Deferred 提供。沿用独立项目模块、GBuffer、场景 Ray Query 和 Render Graph 历史能力，按实际输入缺口补底层。[项目模块契约](../docs/project-modules.md)
 
-已完成 P1 线性 HDR 参考和 P2 GI 时空验证。下一项是 **P3 DI 帧内重采样**。P4 依赖 P3，P5 汇合 P2 和 P4。
+已完成 P1–P3。下一项是 **P4 DI 时空复用**，随后在 P5 合成并验收。
 
 ## P1 建立参考与验证 GI 基线
 
@@ -28,11 +28,10 @@
 
 ## P3 实现 DI 帧内重采样
 
-**待开始。** 依赖 P1 的比较口径。
+**已完成，2026 年 11 月 30 日。** 项目新增 `restirgi.direct`，独立输出点灯和矩形面灯对主表面的线性 HDR。每像素均匀选灯生成四个候选，矩形灯 PDF 转换到立体角，按未遮挡贡献重采样后对选中样本做一次有限距离遮挡。主方向光和其他 Deferred 项在 P5 合成。项目默认仍使用原 GI 组合。
 
-- 在项目侧建立直接光候选和不复用的参考路径。以现有点光源、矩形面光源验证选灯概率、采样 PDF、BRDF 与有限距离遮挡。主方向光可沿用独立求值路径，合成时只计一次。
-- 加入 DI 的帧内 reservoir，记录光源样本身份和采样数据，评估目标权重与估计补偿。覆盖零灯、单灯、多灯、全遮挡、强弱灯混合及灯光变化。项目侧保留原有直接光作对照。
-- **退出条件。** DI 可单独输出线性 HDR。双后端在固定接收点上通过逐灯参考和高样本对照，最终可见性与能量误差满足 P1 容差。
+- RTX 5060 Release DX12/Vulkan，Cornell Box 与 LightStress 64×64，各四组 64 帧。参考逐盏求值点灯并对矩形灯每盏取两组各 256 个分层样本。DI 均值较参考在 Cornell 约低 0.6%，LightStress 约低 2.1%，均在 P1 容差内。四组平均后的 RGB MSE 约 7.03e-4 和 2.20e-2，多灯场景仍有较高方差。
+- 双后端验证零灯、单点灯与逐灯和一致、两倍光强、范围外归零和遮挡。构建 `restirgi_reference_tests` 并运行 `ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restirdi_initial$' -V`，2/2 通过，validation errors 为零。图像位于 `out/build/restir-gi/restirdi-initial-{dx12,vulkan}`。
 
 ## P4 实现并验收 DI 时空复用
 

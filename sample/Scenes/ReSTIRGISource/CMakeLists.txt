@@ -1,4 +1,4 @@
-add_library(restirgi_project_render SHARED restirgi.cpp)
+add_library(restirgi_project_render SHARED restirgi.cpp direct.cpp)
 target_link_libraries(restirgi_project_render PRIVATE renderlab_options renderlab_renderer renderlab_rendergraph renderlab_shader)
 
 add_custom_target(restirgi_project
@@ -53,6 +53,10 @@ if(BUILD_TESTING)
                 ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
                 "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirgi-reuse-${backend}" reuse)
             set_tests_properties(gpu.${backend}.restirgi_reuse PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
+            add_test(NAME gpu.${backend}.restirdi_initial COMMAND restirgi_reference_tests
+                ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
+                "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirdi-initial-${backend}" direct)
+            set_tests_properties(gpu.${backend}.restirdi_initial PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
         endforeach()
     endif()
 endif()
