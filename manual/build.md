@@ -593,7 +593,7 @@ cmake --build --preset windows-release --target example_project renderlab_player
 该模块还注册 `example.empty`：在 Render Settings 的管线列表选择它，可验证不注入
 Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指定为最终输出；构图和
 输出契约见 [项目模块](../docs/project-modules.md)。`example.history` 展示项目纹理历史；
-首次及后续帧的颜色不同，缩放视口会按新尺寸重置历史。升级到 Graph ABI 4 后须重新构建项目模块。
+首次及后续帧的颜色不同，缩放视口会按新尺寸重置历史。升级到 Graph ABI 5 后须重新构建项目模块。
 
 ```powershell
 ./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/Experiment.rlproject
