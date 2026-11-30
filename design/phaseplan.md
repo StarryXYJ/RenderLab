@@ -122,9 +122,11 @@ R1 契约修订、B1 样例整理/Benchmark、B2 调查和 B3 资源复用已完
 - G1d1 IN_PROGRESS：设计并实现项目声明的准备需求与阶段构图入口；定义相机/目标、场景、材质、深度、阴影和输出的可用条件，复用现有 Feature 实现与资源所有者；非法组合和缺失资源有明确诊断。用空基底外部组合重建 Forward，比较画面、Graph、配置和透明物体行为。
   - G1d1a DONE（2026 年 11 月 30 日）：实验项目从空基底逐项组合现有方向及面灯阴影、Opaque 和 Transparent Feature；Release 双后端项目渲染测试在 PBR 场景对内置 Forward 逐像素 HDR 字节一致，Graph 包含阴影和 Opaque。当前沿用空基底默认 Forward 帧准备，尚未验证透明物体、面灯、按阶段准备或独立项目运行，不能将整轮标为 DONE。
   - G1d1b TODO：明确并落实阶段的帧准备需求及缺失资源诊断；覆盖透明物体、面光源、项目配置及独立示例运行，再完成 G1d1。
+  - 场景对照（2026 年 11 月 30 日）：Release 双后端 Shadow 透明物体与 Cornell Box 面光源场景中，空基底 Forward 组合和内置 Forward 的 HDR 逐像素字节一致，Graph 中对应的透明/面灯阴影 Pass 存活；准备需求、配置及独立示例运行仍待验证。
 - G1d2 IN_PROGRESS：按需准备 GBuffer 和 Deferred 照明输入，从空基底组合 Deferred；对照内置管线的 HDR、深度、材质及光源，覆盖 Graph 同步和双后端。
   - G1d2a DONE（2026 年 11 月 30 日）：项目可声明 Deferred 帧输入而不自动执行内置管线，实验项目从空基底组合阴影、GBuffer、照明和透明 Feature；Release 双后端项目测试的 PBR HDR 与内置 Deferred 逐像素字节一致，Graph 含 GBuffer 和照明。Graph ABI 为 12；材质、深度、面灯与透明场景仍待单独验收。
   - G1d2b TODO：验证输入声明与基底组合、缺失 GBuffer 材质诊断、透明/面灯场景及深度；完成双后端综合回归后再关闭本轮。
+  - 场景对照（2026 年 11 月 30 日）：Release 双后端 Shadow 透明物体与 Cornell Box 面光源场景中，空基底 Deferred 组合和内置 Deferred 的 HDR 逐像素字节一致，Graph 中对应的透明/面灯阴影 Pass 存活；深度及失败诊断仍待验证。
 - G1d3：组合场景 AS、Ray Query 阴影、Deferred、反射和透明阶段重建混合光追；验证可见性、反射、历史、资源生命周期及缺失设备能力。
 - G1d4：按需准备路径追踪的表面、环境、采样与累积/显示历史，组合路径追踪；对照内置管线的线性 HDR、采样数、重置和失败提交，不将有偏显示历史当作无偏累积。
 - G1d5：让内置四条管线使用相同的阶段组合及准备机制，保留现有管线 ID、配置、Editor/Player 行为和默认输出；验证四条外部组合与原有内置路径在支持范围内一致，记录未覆盖的硬件、场景与材质。

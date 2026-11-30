@@ -718,6 +718,53 @@ RWTexture2D<float4> Output : register(u0);
             }
             Require(GetModuleHandleW(modulePath.filename().c_str()) == nullptr,
                     "Project module was not unloaded after renderer retirement");
+            for (const auto* sceneName : {"Shadow.rlproject", "CornellBox.rlproject"})
+            {
+                auto modules = std::make_shared<renderer::ProjectModules>(
+                    std::vector<std::filesystem::path>{modulePath});
+                renderer::SceneRenderer sceneRenderer(
+                    *runtime,
+                    deviceOptions.backend == rhi::Backend::Dx12 ? shader::Target::Dxil
+                                                                : shader::Target::Spirv,
+                    source.parent_path() / sceneName, argv[4], {}, modules);
+                auto target = runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});
+                renderer::SceneRenderOptions compare;
+                compare.sceneHdrDiagnostics = true;
+                compare.captureGraph = true;
+                compare.shadowResolution = 128;
+                auto state = rhi::State::Undefined;
+                for (const auto& pipelines :
+                     {std::pair{"renderlab.forward", "test.composed-forward"},
+                      std::pair{"renderlab.deferred", "test.composed-deferred"}})
+                {
+                    sceneRenderer.SelectPipeline(pipelines.first, compare);
+                    const auto builtin =
+                        sceneRenderer.Render(target, state, nullptr, false, {}, compare);
+                    runtime->Wait(builtin.completion);
+                    const auto mapped = builtin.sceneHdr->Map();
+                    const std::vector<std::byte> reference(mapped.begin(), mapped.end());
+                    sceneRenderer.SelectPipeline(pipelines.second, compare);
+                    sceneRenderer.ValidateOptions(compare);
+                    const auto composed = sceneRenderer.Render(target, rhi::State::CopySource,
+                                                               nullptr, false, {}, compare);
+                    runtime->Wait(composed.completion);
+                    const auto actual = composed.sceneHdr->Map();
+                    const auto pitch = rhi::TextureRowPitch(40, rhi::Format::Rgba32Float);
+                    for (size_t row = 0; row < 40; ++row)
+                        Require(std::memcmp(reference.data() + row * pitch,
+                                            actual.data() + row * pitch, 40 * 16) == 0,
+                                "Composed pipeline HDR differs for scene");
+                    const auto feature = std::string_view(sceneName) == "Shadow.rlproject"
+                                             ? "Forward.Transparent"
+                                             : "AreaLight.Shadow0";
+                    Require(std::ranges::any_of(composed.graphSnapshot->passes,
+                                                [feature](const auto& pass)
+                                                { return pass.name == feature && pass.live; }),
+                            "Composed pipeline did not run the scene-specific feature");
+                    state = rhi::State::CopySource;
+                }
+                runtime->WaitIdle();
+            }
             {
                 auto modules = std::make_shared<renderer::ProjectModules>(
                     std::vector<std::filesystem::path>{modulePath});
