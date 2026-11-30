@@ -170,9 +170,10 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     if (id.x >= width || id.y >= height) return;
     uint pixel = id.x + id.y * width;
     Reservoir reservoir = (Reservoir)0;
-    float4 direct = Direct.Load(int3(id.xy, 0));
+    float4 direct = Mode.y > 0 ? float4(0, 0, 0, 1) : Direct.Load(int3(id.xy, 0));
     float depth = Depth.Load(int3(id.xy, 0));
-    if (depth <= 1e-7)
+    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
+    if (depth <= 1e-7 || normalData.w < 0)
     {
         Output[id.xy] = Options.w > 1.5 ? 0 :
                         Options.w > 0 ? float4(0, Options.z, 0, 1) : direct;
@@ -182,14 +183,14 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float2 ndc = float2((id.x + .5) * 2 / width - 1, 1 - (id.y + .5) * 2 / height);
     float4 position4 = mul(InverseViewProjection, float4(ndc, depth, 1));
     float3 position = position4.xyz / position4.w;
-    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
     float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
     float3 normal = SafeNormalize(normalData.xyz);
     uint state = Hash(pixel + (uint)Options.y * 0x632be5ab);
     reservoir.receiver = float4(position, depth);
     reservoir.receiverNormal = uint4(asuint(normal), asuint(normalData.w));
     reservoir.receiverMaterial = material;
-    const uint candidateCount = 4;
+    const uint candidateCount = (uint)Mode.z;
+    float3 sum = 0;
     [loop] for (uint i = 0; i < candidateCount; ++i)
     {
         uint seed = state;
@@ -199,8 +200,14 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         float sourcePdf;
         float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry,
                                         geometricNormal, secondaryRadiance, sourcePdf);
+        float selectionSample = Random(state);
+        if (Mode.w > 0)
+        {
+            sum += contribution;
+            continue;
+        }
         float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
-        if (ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, Random(state)))
+        if (ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, selectionSample))
         {
             reservoir.metadata.yzw = asuint(geometricNormal);
             reservoir.secondaryRadiance = float4(secondaryRadiance, 0);
@@ -243,7 +250,8 @@ void CSMain(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    float3 indirect = ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
+    float3 indirect = Mode.w > 0 ? sum / candidateCount :
+                      ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
     Reservoirs[pixel] = reservoir;
     if (Options.w > 1.5)
         Output[id.xy] = reservoir.contribution.w > 0
@@ -333,11 +341,15 @@ void SpatialMain(uint3 id : SV_DispatchThreadID)
     if (id.x >= width || id.y >= height) return;
     uint pixel = id.x + id.y * width;
     Reservoir current = SpatialReservoirs[pixel];
-    float4 direct = Direct.Load(int3(id.xy, 0));
+    float4 direct = Mode.y > 0 ? float4(0, 0, 0, 1) : Direct.Load(int3(id.xy, 0));
     float depth = Depth.Load(int3(id.xy, 0));
-    if (depth <= 1e-7) { Output[id.xy] = Options.w > 2.5 ? 0 : direct; return; }
-    float3 position = current.receiver.xyz;
     float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
+    if (depth <= 1e-7 || normalData.w < 0)
+    {
+        Output[id.xy] = Options.w > 2.5 ? 0 : direct;
+        return;
+    }
+    float3 position = current.receiver.xyz;
     float3 normal = SafeNormalize(normalData.xyz);
     float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
     uint state = Hash(pixel ^ ((uint)Options.y * 0x9e3779b9) ^ 0xa511e9b3);

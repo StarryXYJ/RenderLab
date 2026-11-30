@@ -32,7 +32,7 @@ struct alignas(16) Parameters
 };
 static_assert(sizeof(Parameters) == 512);
 
-uint64_t HistoryRevision(const Parameters& parameters,
+uint64_t HistoryRevision(const Parameters& parameters, bool temporalReuse,
                          const renderlab::renderer::ProjectRayScene& scene)
 {
     uint64_t hash = 14695981039346656037ull;
@@ -42,6 +42,7 @@ uint64_t HistoryRevision(const Parameters& parameters,
             hash = (hash ^ std::to_integer<uint8_t>(byte)) * 1099511628211ull;
     };
     append(parameters.mode[0]);
+    append(temporalReuse);
     if (parameters.mode[0] == 0)
     {
         append(parameters.inverseViewProjection);
@@ -135,7 +136,22 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                                                 [] { return std::make_shared<uint32_t>(0); });
         parameters.options = {static_cast<float>(snapshot.areaLights.size()),
                               static_cast<float>((*sequence)++), 0, 0};
-        if (context.Frame().projectSettings)
+        parameters.mode[2] = 4;
+        bool temporalReuse = true;
+        if (const auto& settings = context.Frame().projectSettings)
+        {
+            parameters.mode[1] = settings->GetBool("restirgi.indirect-only", false) ? 1.f : 0.f;
+            const bool average = settings->GetBool("restirgi.candidate-average", false);
+            parameters.mode[3] = average ? 1.f : 0.f;
+            temporalReuse = !average && settings->GetBool("restirgi.temporal-reuse", true);
+            const int count = settings->GetInt("restirgi.candidate-count", 4);
+            const int seed = settings->GetInt("restirgi.sample-seed", -1);
+            if (count < 1 || count > 1024 || (!average && count != 4) || seed < -1 ||
+                seed >= (1 << 24) || (seed >= 0 && temporalReuse))
+                throw std::invalid_argument("Invalid ReSTIR GI comparison settings");
+            parameters.mode[2] = static_cast<float>(count);
+            if (seed >= 0)
+                parameters.options[1] = static_cast<float>(seed);
             parameters.options[3] =
                 context.Frame().projectSettings->GetBool("restirgi.spatial-diagnostics", false)
                     ? 3.f
@@ -144,6 +160,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 : context.Frame().projectSettings->GetBool("restirgi.history-diagnostics", false)
                     ? 1.f
                     : 0.f;
+        }
         if (snapshot.areaLights.size() > 2)
             throw std::invalid_argument("ReSTIR GI baseline supports at most two area lights");
         for (size_t i = 0; i < snapshot.areaLights.size(); ++i)
@@ -162,11 +179,13 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const auto history = context.History().AcquireBuffer(
             "restirgi.temporal", "reservoirs",
             {reservoirBytes, renderlab::rhi::Memory::Device, "", true},
-            HistoryRevision(parameters, scene));
+            HistoryRevision(parameters, temporalReuse, scene));
         const auto viewHistory = context.History().AcquireBuffer(
             "restirgi.temporal", "view", {64, renderlab::rhi::Memory::Device, "", true},
-            HistoryRevision(parameters, scene));
-        parameters.options[2] = history.previousValid && viewHistory.previousValid ? 1.f : 0.f;
+            HistoryRevision(parameters, temporalReuse, scene));
+        parameters.options[2] = temporalReuse && history.previousValid && viewHistory.previousValid
+                                    ? 1.f
+                                    : 0.f;
         auto viewUpload = runtime.CreateBuffer(
             {64, renderlab::rhi::Memory::Upload, "ReSTIRGI.ViewUpload"});
         std::memcpy(viewUpload->Map().data(), parameters.viewProjection.data(), 64);
@@ -256,7 +275,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const bool spatialPreview =
             context.Frame().projectSettings &&
             context.Frame().projectSettings->GetBool("restirgi.spatial-preview", false) &&
-            (parameters.options[3] == 0 || parameters.options[3] == 3);
+            parameters.mode[3] == 0 && (parameters.options[3] == 0 || parameters.options[3] == 3);
         if (spatialPreview)
         {
             const auto spatialProgram = context.State<renderlab::rhi::Pipeline>(

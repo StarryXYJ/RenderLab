@@ -7,15 +7,16 @@
 - **GI 原型已运行。** 每像素四条一次漫反射候选，静止时复用同像素历史。相机运动和空间重连各有默认关闭的预览。双后端 reservoir 与历史专项曾通过，真实场景的能量、运动画质和性能仍待验收。[现有运行与验证入口](../manual/build.md#restir-gi-项目基线)
 - **DI 待实现。** 主表面直接光当前由 Deferred 提供。沿用独立项目模块、GBuffer、场景 Ray Query 和 Render Graph 历史能力，按实际输入缺口补底层。[项目模块契约](../docs/project-modules.md)
 
-下一项工作是 **P1 建立可复现的线性 HDR 参考**。P2 和 P3 都依赖 P1，P3 可在 P2 的运动验证结束前进行。P4 依赖 P3，P5 汇合 P2 和 P4。
+已完成 **P1 线性 HDR 参考**。下一项是 P2 GI 时空验证，P3 可在 P2 的运动验证结束前进行。P4 依赖 P3，P5 汇合 P2 和 P4。
 
 ## P1 建立参考与验证 GI 基线
 
-**待开始。**
+**已完成，2026 年 11 月 30 日。** 增加独立间接光 HDR 和同候选对照。修复可见矩形灯面与 Unlit 被误当成 GI 接收面的问题。Cornell 顶灯辐射翻倍时，同种子的间接贡献线性翻倍，灯置零时间接光归零。加入遮挡板后，间接均值降至未遮挡时的约 0.06%。
 
-- 固定 Cornell Box 和 LightStress 的分辨率、相机、灯光、材质和随机种子。依据现有输入准备两个比较口径：匹配主表面采样、光源和漫反射反弹数的参考，用于检验估计器；项目内高样本 PathTracing 的未滤波结果，用于量化整图差距。记录参考样本数、种子、有限参考噪声和两条管线的主表面采样差异。[PathTracing 积分与 HDR 读回](../docs/path-tracing.md#积分与材质) · [多灯场景](../manual/build.md#多物体光照压测)
-- 读回独立的线性 HDR 间接分量。以相同候选和射线预算，比较候选直接平均、仅帧内 reservoir 和匹配参考。用简单灯光与遮挡用例核对 PDF、可见性、亮度和颜色溢出，并检查间接光缺失项是否按对照口径排除。[现有 HDR 比较工具](../tools/compare_path_hdr.py)
-- **退出条件。** DX12/Vulkan 可复现对照。首轮记录各模式的误差、平均亮度、种子间波动和测量噪声，并据此确定后续验收的能量误差、拖影及性能容差。
+- RTX 5060 Release DX12/Vulkan，Cornell Box 与 LightStress 均为 64×64。匹配参考是同一 GBuffer、光源和一次漫反射模型的 4096 候选直接均值，参考种子 10001–10004。比较四批独立试验，每批 64 候选，帧内 reservoir 和直接均值使用相同的路径。两种估计的平均亮度距参考分别约 +0.26% 和 +0.19%（两场景）。直接均值与 reservoir 的逐种子平均 RGB MSE 在 Cornell 为 8.56e-5、1.13e-4，在 LightStress 为 2.12e-5、2.33e-5。两半独立参考的 MSE 为 5.24e-6 和 1.28e-6。
+- 完整 PathTracing 参考使用两个种子（1001、1002）各 4096 spp，关闭显示滤波。Deferred 加高样本 GI 的整图 RGB MSE 分别约 0.0638 和 0.1558。对照包含光栅与抖动主射线的边缘差异、直接光实现以及积分范围差异。匹配参考复用同一候选求值，能够隔离重采样误差，候选求值另有照明与遮挡检查。[PathTracing 积分与 HDR 读回](../docs/path-tracing.md#积分与材质)
+- 复现时构建 `restirgi_reference_tests`、`restirgi_history_tests`、`restirgi_reservoir_tests`，执行 `ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restirgi_(reference|reservoir|history)$' -V`。双后端 6/6，参考测试 validation errors 为零，既有 clear value 和顶点属性警告仍出现。PFM 位于 `out/build/restir-gi/restirgi-reference-{dx12,vulkan}`。[构建入口](../manual/build.md#restir-gi-项目基线) · [HDR 比较工具](../tools/compare_path_hdr.py)
+- 后续先沿用受支持光照分量的全图平均亮度误差 8% 上限。运动复用拟默认开启时，遮挡解除区域的 RGB RMSE 相比同预算无复用基线最多增加 10%，另报告最长残留帧数。性能对照使用相同硬件、预热和分辨率，计入重连射线与额外 Pass，差异须超过重复测量的波动。运动及生产分辨率性能留给 P2。
 
 ## P2 验收 GI 时空复用
 

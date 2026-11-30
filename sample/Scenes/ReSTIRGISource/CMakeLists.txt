@@ -25,6 +25,16 @@ if(BUILD_TESTING)
             $<TARGET_FILE_DIR:restirgi_history_tests>
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_pix>
             $<TARGET_FILE_DIR:restirgi_history_tests> VERBATIM)
+
+    add_executable(restirgi_reference_tests reference_tests.cpp)
+    target_link_libraries(restirgi_reference_tests PRIVATE renderlab_options renderlab_renderer
+        renderlab_rendergraph renderlab_rhi renderlab_shader renderlab_core renderlab_platform)
+    add_dependencies(restirgi_reference_tests restirgi_project renderlab_scene_shaders)
+    add_custom_command(TARGET restirgi_reference_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_dxc>
+            $<TARGET_FILE_DIR:restirgi_reference_tests>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_pix>
+            $<TARGET_FILE_DIR:restirgi_reference_tests> VERBATIM)
     if(RENDERLAB_GPU_TESTS)
         foreach(backend IN ITEMS dx12 vulkan)
             add_test(NAME gpu.${backend}.restirgi_reservoir COMMAND restirgi_reservoir_tests
@@ -35,6 +45,10 @@ if(BUILD_TESTING)
                 ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
                 "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirgi-history-${backend}.log")
             set_tests_properties(gpu.${backend}.restirgi_history PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
+            add_test(NAME gpu.${backend}.restirgi_reference COMMAND restirgi_reference_tests
+                ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
+                "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirgi-reference-${backend}")
+            set_tests_properties(gpu.${backend}.restirgi_reference PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
         endforeach()
     endif()
 endif()
