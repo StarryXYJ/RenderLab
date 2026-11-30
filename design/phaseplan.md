@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- 示例目录清理 DONE（2026 年 11 月 30 日）：sample 仅保留 Scenes 与 Experiment；基准配置迁至 tools/benchmark/suites 并更新引用，七套配置的相对目标核对一致，脚本测试 16/16、DX12 PBR 基准短测通过。旧 m4 本机缓存与个人设置完整保留在 out/sample-m4-archive-20261130。
+
 - 示例目录收敛 DONE（2026 年 11 月 30 日）：`sample/Scenes` 和 `sample/Experiment` 各保留一个独立项目；默认项目集中七个场景，Player/Sandbox 支持场景路径或 UUID，旧固定场景清单仅作为构建目录中的测试夹具。Release CPU 契约 4/4、托管相关测试 22/22、基准脚本 16/16、双后端 Player/PBR/Surface 回归 6/6；PBR、Shadow、CornellBox、LightStress 的 DX12/Vulkan 单帧及实验项目 DX12 单帧均无验证错误，DX12 有清屏值性能警告。真实 Editor 场景切换、实验项目 Vulkan 和长期运行未验证；操作见 [示例](../sample/Scenes/README.md) 与 [手册](../manual/build.md#项目渲染模块示例)。
 
 - 编辑器切换流程与菜单调整 DONE（2026 年 11 月 30 日）：合并项目/场景切换的窗口事务流程，将项目文件校验移到服务；移除菜单栏左侧标识。Release 托管测试 56/56，覆盖项目校验与事务失败、回退和取消；真实窗口菜单外观及交互切换未验证。

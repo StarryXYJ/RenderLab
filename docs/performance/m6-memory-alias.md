@@ -6,11 +6,11 @@
 
 Windows x64、MSVC 19.51 / CMake NMake、NVIDIA GeForce RTX 5060；Debug/Release 构建树为 `out/build/m5-nmake` 与 `out/build/m5-release`。性能使用 Release、validation off、CPU profiling off、GPU profiling on、Deferred/GpuCulled、固定相机。每次至少预热 4 帧与 0.25 秒，测量至少 2 秒，重复两次。
 
-[memory-alias.json](../../sample/benchmark/memory-alias.json) 比较 PBR64（257×193）、原有 Shadow（257×193、1280×720，场景原定 512 阴影分辨率）。PBR 场景虽禁用阴影，现有 Renderer 仍生成 1×1 占位阴影深度，因此它也有小规模复用机会，不能当作无 Alias 候选的负对照。分别在 1 线程/单队列与 4 线程/异步 Compute 下开关 Alias；不改变光照、材质、相机或物体布局来制造收益。功能回归另覆盖全部线程/队列/Alias 开关组合。
+[memory-alias.json](../../tools/benchmark/suites/memory-alias.json) 比较 PBR64（257×193）、原有 Shadow（257×193、1280×720，场景原定 512 阴影分辨率）。PBR 场景虽禁用阴影，现有 Renderer 仍生成 1×1 占位阴影深度，因此它也有小规模复用机会，不能当作无 Alias 候选的负对照。分别在 1 线程/单队列与 4 线程/异步 Compute 下开关 Alias；不改变光照、材质、相机或物体布局来制造收益。功能回归另覆盖全部线程/队列/Alias 开关组合。
 
 ```powershell
 ctest --test-dir out/build/m5-release -R 'rendergraph.contracts|\.alias$|indexed_scene' --output-on-failure
-python tools/benchmark/run.py sample/benchmark/memory-alias.json --exe out/build/m5-release/renderlab_player.exe --output out/benchmarks/memory-alias
+python tools/benchmark/run.py tools/benchmark/suites/memory-alias.json --exe out/build/m5-release/renderlab_player.exe --output out/benchmarks/memory-alias
 ```
 
 先由 indexed_scene 测试生成 PBR64。示例默认引用 `windows-release`；本机实际配置为 `out/m65-suite.json`。原始运行在 `out/m65-benchmark`；输入、二进制、Shader、逐次指标、样本/报告/图计划/截图 hash 见 [summary.json](m6-memory-alias/summary.json)。sourceRevision 是父提交，trackedChanges=true，实际测试二进制以 SHA-256 标识。

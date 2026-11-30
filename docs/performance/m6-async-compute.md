@@ -10,7 +10,7 @@ Windows x64、MSVC 19.51 / CMake NMake、NVIDIA GeForce RTX 5060；Debug/Release
 
 ```powershell
 ctest --test-dir out/build/m5-release -R 'recording.contracts|rendergraph.contracts|indexed_scene' --output-on-failure
-python tools/benchmark/run.py sample/benchmark/async-compute.json --exe out/build/m5-release/renderlab_player.exe --output out/benchmarks/async-compute
+python tools/benchmark/run.py tools/benchmark/suites/async-compute.json --exe out/build/m5-release/renderlab_player.exe --output out/benchmarks/async-compute
 ```
 
 示例默认使用 `windows-release` 的生成场景；本机实际配置为 `out/m64-suite.json`。输入、二进制、Shader、样本、报告、截图 hash 和每次完整指标见 [summary.json](m6-async-compute/summary.json)。sourceRevision 是父提交，trackedChanges=true，实际二进制由 SHA-256 标识。

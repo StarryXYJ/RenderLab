@@ -7,7 +7,7 @@
 相同 PBR 场景、1280×720/Medium/Final，保留 B1 原二进制，每后端 8 次，每次预热至少 5 秒/5 帧、测量至少 20 秒，交替后端顺序。共 16 次运行，DX12 11,849 帧、Vulkan 27,959 帧，共 39,808 帧。
 
 ```powershell
-python tools/benchmark/run.py sample/benchmark/pbr.json --seconds 20 --warmup-seconds 5 --repeats 8 --plots
+python tools/benchmark/run.py tools/benchmark/suites/pbr.json --seconds 20 --warmup-seconds 5 --repeats 8 --plots
 ```
 
 | 指标，8 次等权平均 | DX12 | Vulkan |
@@ -28,7 +28,7 @@ python tools/benchmark/run.py sample/benchmark/pbr.json --seconds 20 --warmup-se
 
 ## RHI 操作探针
 
-增加显式 `--cpu-profile`，默认关闭，不改变分配/执行策略。探针分别计时 Buffer 创建、BindingGroup 创建、TextureView 创建、原生提交、Collect 回收和原生 Fence 等待，并记录调用次数。使用 [诊断配置](../../sample/benchmark/pbr-diagnostics.json)，每个对照各后端 3 次、预热 2 秒/测量 5 秒，共 24 次、20,816 帧。原始和诊断两组合计 40 次、60,624 帧，另有 Debug/Validation 验收。
+增加显式 `--cpu-profile`，默认关闭，不改变分配/执行策略。探针分别计时 Buffer 创建、BindingGroup 创建、TextureView 创建、原生提交、Collect 回收和原生 Fence 等待，并记录调用次数。使用 [诊断配置](../../tools/benchmark/suites/pbr-diagnostics.json)，每个对照各后端 3 次、预热 2 秒/测量 5 秒，共 24 次、20,816 帧。原始和诊断两组合计 40 次、60,624 帧，另有 Debug/Validation 验收。
 
 下表为完整 PBR 720p 的“每次运行均值的中位数”，单位 ms/frame。短诊断出现过长时间停顿，因此用明确标注的中位数展示典型开销，完整的每次均值/分位数均保留，未删除运行或样本：
 

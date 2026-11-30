@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "executable": "../../out/build/windows-release/renderlab_player.exe",
+  "executable": "../../../out/build/windows-release/renderlab_player.exe",
   "backends": [
     "dx12",
     "vulkan"
@@ -22,7 +22,7 @@
   "cases": [
     {
       "name": "pbr64-t1-a0",
-      "project": "../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
+      "project": "../../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
       "width": 257,
       "height": 193,
       "recordingThreads": 1,
@@ -31,7 +31,7 @@
     },
     {
       "name": "pbr64-t1-a1",
-      "project": "../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
+      "project": "../../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
       "width": 257,
       "height": 193,
       "recordingThreads": 1,
@@ -40,7 +40,7 @@
     },
     {
       "name": "pbr64-t4-a0",
-      "project": "../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
+      "project": "../../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
       "width": 257,
       "height": 193,
       "recordingThreads": 4,
@@ -49,7 +49,7 @@
     },
     {
       "name": "pbr64-t4-a1",
-      "project": "../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
+      "project": "../../../out/build/windows-release/indexed-scene/dx12/Pbr/scale-64/Pbr.rlproject",
       "width": 257,
       "height": 193,
       "recordingThreads": 4,
@@ -58,7 +58,7 @@
     },
     {
       "name": "shadow257-t1-a0",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 1,
@@ -67,7 +67,7 @@
     },
     {
       "name": "shadow257-t1-a1",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 1,
@@ -76,7 +76,7 @@
     },
     {
       "name": "shadow257-t4-a0",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 4,
@@ -85,7 +85,7 @@
     },
     {
       "name": "shadow257-t4-a1",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 4,
@@ -94,7 +94,7 @@
     },
     {
       "name": "shadow720-t1-a0",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 1,
@@ -103,7 +103,7 @@
     },
     {
       "name": "shadow720-t1-a1",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 1,
@@ -112,7 +112,7 @@
     },
     {
       "name": "shadow720-t4-a0",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 4,
@@ -121,7 +121,7 @@
     },
     {
       "name": "shadow720-t4-a1",
-      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
+      "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 4,

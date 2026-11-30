@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "executable": "../../out/build/windows-release/renderlab_player.exe",
+  "executable": "../../../out/build/windows-release/renderlab_player.exe",
   "backends": ["dx12", "vulkan"],
   "repeats": 3,
   "defaults": {
@@ -14,6 +14,6 @@
     "validation": "off"
   },
   "cases": [
-    {"name": "pbr", "project": "../Scenes/RenderLab.rlproject", "scene": "Pbr.scene"}
+    {"name": "pbr", "project": "../../../sample/Scenes/RenderLab.rlproject", "scene": "Pbr.scene"}
   ]
 }

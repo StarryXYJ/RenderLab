@@ -111,7 +111,7 @@ GPU 测试使用 `--validation on`，层不可用时失败，不静默降级。�
 ```powershell
 ./out/build/windows-release/renderlab_cpu_benchmark.exe out/benchmarks/cpu-baseline.json 5
 ctest --preset windows-debug -R 'cpu_benchmark.contracts|content.contracts|pbr.contracts'
-python tools/benchmark/run.py sample/benchmark/foundation.json --output out/benchmarks/foundation
+python tools/benchmark/run.py tools/benchmark/suites/foundation.json --output out/benchmarks/foundation
 ```
 
 输出路径不得已存在。CPU 工具调用真实实现，结果含所有重复和二进制/源码身份；单线程 kernel、
@@ -256,11 +256,11 @@ Release 替换构建目录；测试要求支持多条间接、Count 与非零 fi
 
 场景可独立添加 `--recording-threads 4` 启用 CPU 并行原生命令录制，范围 1..16，默认 1；与几何提交/管线选择独立。资源准备和 Graph 回调仍在 owner 线程，单 Graphics Queue 按原序提交。使用 `--cpu-profile` 和 Benchmark 的 `recordingThreads` 配对测量；`rhiNativeRecordMs` 包含任务调度/等待，已经包含在 NativeSubmit 中。`ctest --test-dir out/build/m5-release -R 'recording.contracts|indexed_scene' --output-on-failure` 检查线程持久性、异常与双后端串并行图像/时间戳；契约见 [并行录制](../docs/parallel-recording.md)。
 
-场景 `--submission gpu-culled --async-compute` 可把清零/视锥剔除交给独立 Compute Queue，默认关闭；可与 `--recording-threads 1|4` 配对。DX12 使用 COMPUTE 队列，Vulkan 首版要求 Graphics family 的第二队列；不支持时明确报错。`ctest --test-dir out/build/m5-release -R 'rendergraph.contracts|indexed_scene' --output-on-failure` 验证依赖、失败保活、GPU 可见列表与连续帧 History。运行 `python tools/benchmark/run.py sample/benchmark/async-compute.json --output out/benchmarks/async-compute` 前先由 indexed_scene 测试生成规模场景；状态与交接见 [异步 Compute](../docs/async-compute.md)。
+场景 `--submission gpu-culled --async-compute` 可把清零/视锥剔除交给独立 Compute Queue，默认关闭；可与 `--recording-threads 1|4` 配对。DX12 使用 COMPUTE 队列，Vulkan 首版要求 Graphics family 的第二队列；不支持时明确报错。`ctest --test-dir out/build/m5-release -R 'rendergraph.contracts|indexed_scene' --output-on-failure` 验证依赖、失败保活、GPU 可见列表与连续帧 History。运行 `python tools/benchmark/run.py tools/benchmark/suites/async-compute.json --output out/benchmarks/async-compute` 前先由 indexed_scene 测试生成规模场景；状态与交接见 [异步 Compute](../docs/async-compute.md)。
 
 `--memory-alias` 可选复用同 Graphics Queue 上不重叠的瞬态附件，默认关闭，可与上述队列/线程选项组合。`ctest --test-dir out/build/m5-release -R 'rendergraph.contracts|\.alias$|indexed_scene' --output-on-failure` 验证规划、原生共享分配、取消/连续帧和像素一致性；分配与限制见 [内存 Alias](../docs/memory-alias.md)。
 规模性能套件先运行 `ctest --preset windows-release -R 'gpu.dx12.indexed_scene'` 生成固定场景，
-再执行 `python tools/benchmark/run.py sample/benchmark/gpu-driven.json --output out/benchmarks/gpu-driven`。
+再执行 `python tools/benchmark/run.py tools/benchmark/suites/gpu-driven.json --output out/benchmarks/gpu-driven`。
 该配置为短测；完整条件与局限见 [测量记录](../docs/performance/m6-gpu-driven.md)。
 
 ```powershell
@@ -441,7 +441,7 @@ cd out/player
 ```powershell
 python -m venv out/benchmark-env
 ./out/benchmark-env/Scripts/python.exe -m pip install -r tools/benchmark/requirements.txt
-./out/benchmark-env/Scripts/python.exe tools/benchmark/run.py sample/benchmark/pbr.json --plots
+./out/benchmark-env/Scripts/python.exe tools/benchmark/run.py tools/benchmark/suites/pbr.json --plots
 ```
 
 可用 `--seconds`、`--warmup-seconds`、`--repeats`、`--backends`、`--validation on|off` 或 `--exe PATH` 覆盖样例；新增场景在配置 cases 中登记，相对项目路径以配置文件目录为基准。完整参数可运行 `run.py --help`。
@@ -449,8 +449,8 @@ python -m venv out/benchmark-env
 扩大样本或定位 CPU/驱动差距：
 
 ```powershell
-python tools/benchmark/run.py sample/benchmark/pbr.json --seconds 20 --warmup-seconds 5 --repeats 8
-python tools/benchmark/run.py sample/benchmark/pbr-diagnostics.json
+python tools/benchmark/run.py tools/benchmark/suites/pbr.json --seconds 20 --warmup-seconds 5 --repeats 8
+python tools/benchmark/run.py tools/benchmark/suites/pbr-diagnostics.json
 ```
 
 诊断配置开启 `cpuProfiling`，也可用 CLI `--cpu-profile`/`--no-cpu-profile` 覆盖；直接 Player 对应 `--cpu-profile`。这组数据额外包含 RHI 创建、提交、Fence 与回收区间/调用计数，计时定义见 Benchmark 文档。

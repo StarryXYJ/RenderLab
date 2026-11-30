@@ -43,7 +43,7 @@ GPU 剔除额外增加 GPU 工作，4096 实例的 GPU Pass 总和由索引直�
 
 ```powershell
 ctest --preset windows-release -R 'gpu.dx12.indexed_scene' --output-on-failure
-python tools/benchmark/run.py sample/benchmark/gpu-driven.json --output out/benchmarks/gpu-driven
+python tools/benchmark/run.py tools/benchmark/suites/gpu-driven.json --output out/benchmarks/gpu-driven
 ```
 
 共享配置使用标准 windows-release 输出路径；本机实际构建树为 out/build/m5-release，测量配置位于 out/m62-suite.json，只有 exe/生成项目路径不同。输出目录必须尚不存在。需要更长时间/更多重复时使用 --seconds、--warmup-seconds、--repeats；报告仍须保留测量条件。
