@@ -197,6 +197,51 @@ int main(int argc, char** argv)
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
         renderer::ValidateProjectRequirements(32, false, false, false);
+        renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                             RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                                 RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+                                                 RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
+        renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                             RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
+        Fails([] { renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY, 512); },
+              "Unknown project pipeline requirement");
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_FORWARD,
+                                                     RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
+            },
+            "incompatible with this base");
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(
+                    RENDERLAB_PROJECT_DEFERRED, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                                    RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS);
+            },
+            "require the empty base");
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                                     RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS);
+            },
+            "require deferred inputs");
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                                     RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
+            },
+            "require ray shadow inputs");
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                                     RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS |
+                                                         RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
+            },
+            "compatible empty base");
         Fails([] { renderer::ValidateProjectRequirements(1, false, true, true); },
               "acceleration structures");
         Fails([] { renderer::ValidateProjectRequirements(2, true, false, true); }, "Ray Query");
@@ -206,6 +251,14 @@ int main(int argc, char** argv)
               "acceleration structures");
         Fails([] { renderer::ValidateProjectRequirements(16, false, true, true); },
               "acceleration structures");
+        Fails([] { renderer::ValidateProjectRequirements(64, true, false, true); }, "Ray Query");
+        Fails([] { renderer::ValidateProjectRequirements(128, true, true, false); },
+              "ray tracing pipeline");
+        Fails([] { renderer::ValidateProjectRequirements(256, false, true, true); },
+              "acceleration structures");
+        Fails([] { renderer::ValidateProjectRequirements(256, true, false, true); }, "Ray Query");
+        Fails([] { renderer::ValidateProjectRequirements(256, true, true, false); },
+              "ray tracing pipeline");
         Fails([] { renderer::ValidateProjectRequirements(512, true, true, true); },
               "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);

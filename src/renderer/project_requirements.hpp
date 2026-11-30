@@ -7,17 +7,45 @@
 
 namespace renderlab::renderer
 {
+inline constexpr uint32_t ProjectKnownRequirements =
+    RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
+    RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE | RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
+    RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+    RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS | RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS |
+    RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS;
+
+/** Validate stage-preparation dependencies before publishing a project pipeline. */
+inline void ValidateProjectPreparation(uint32_t base, uint32_t requirements)
+{
+    if (requirements & ~ProjectKnownRequirements)
+        throw std::invalid_argument("Unknown project pipeline requirement");
+    if ((requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) &&
+        base != RENDERLAB_PROJECT_EMPTY && base != RENDERLAB_PROJECT_DEFERRED &&
+        base != RENDERLAB_PROJECT_RAYTRACING)
+        throw std::invalid_argument("Deferred inputs are incompatible with this base");
+    if ((requirements & (RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+                         RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS)) &&
+        base != RENDERLAB_PROJECT_EMPTY)
+        throw std::invalid_argument("Ray stage inputs require the empty base");
+    if ((requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) &&
+        !(requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS))
+        throw std::invalid_argument("Ray shadow inputs require deferred inputs");
+    if ((requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) &&
+        !(requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS))
+        throw std::invalid_argument("Reflection inputs require ray shadow inputs");
+    if ((requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) &&
+        (base != RENDERLAB_PROJECT_EMPTY ||
+         (requirements &
+          (RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+           RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS))))
+        throw std::invalid_argument("Path inputs require a compatible empty base");
+}
+
 /** Validates enabled runtime features; this does not create scene resources. */
 inline void ValidateProjectRequirements(uint32_t requirements, bool acceleration, bool rayQuery,
                                         bool rayTracingPipeline)
 {
-    constexpr uint32_t known =
-        RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
-        RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
-        RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES |
-        RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
-        RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS | RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS;
-    if (requirements & ~known)
+    if (requirements & ~ProjectKnownRequirements)
         throw std::invalid_argument("Unknown project pipeline requirement");
     if ((requirements &
          (RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
