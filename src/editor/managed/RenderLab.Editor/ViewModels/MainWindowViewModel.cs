@@ -24,6 +24,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string DeviceError => viewport.DeviceSwitch.Error;
     public IReadOnlyList<string> Pipelines { get; } = ["Forward", "Deferred", "Ray Tracing", "Path Tracing"];
     public RenderSettingsViewModel Settings { get; }
+    [ObservableProperty] private ProjectSettingsViewModel? projectSettings;
     public string PauseLabel => IsPaused ? "Resume viewport" : "Pause viewport";
     public string PauseGlyph => IsPaused ? "\uE768" : "\uE769";
     [ObservableProperty] private string sceneName = "";

@@ -38,6 +38,7 @@ public partial class App : Application
                 .AddSingleton<LogViewModel>()
                 .AddScoped<RenderSettingsViewModel>()
                 .AddScoped<ProjectSettingsSession>()
+                .AddScoped<ProjectSettingsViewModel>()
                 .AddScoped<NativeViewportService>()
                 .AddScoped<MainWindowViewModel>()
                 .AddSingleton<MainWindow>()

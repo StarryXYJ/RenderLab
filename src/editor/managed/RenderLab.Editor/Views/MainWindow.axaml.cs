@@ -101,6 +101,7 @@ public partial class MainWindow : Window
         _ = projectSession.Settings;
         options = projectSession.Options;
         var viewModel = projectSession.ViewModel;
+        viewModel.ProjectSettings = projectSession.SettingsViewModel;
         var viewportService = projectSession.Viewport;
         viewportService.InitializeScenes();
         var scene = viewportService.Scenes.Scenes.First(entry => entry.Id == viewportService.SceneId);
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
     {
         if (projectSession is null) { return; }
         viewportService?.CancelSwitch();
+        settings?.ReleaseProjectSettings();
         if (Docks is not null)
         {
             if (projectReady)
@@ -172,6 +174,7 @@ public partial class MainWindow : Window
             viewportService.Failed -= OnViewportFailure;
         }
         DataContext = null;
+        settings = null!;
         viewportContainer = null;
         Viewport = null!;
         projectSession.Dispose();

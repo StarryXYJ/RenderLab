@@ -8,12 +8,15 @@ namespace RenderLab.Editor.Services;
 public sealed class ProjectSettingsSession : IDisposable
 {
     private ProjectSettingsAssembly? assembly;
+    private readonly EditorOptions options;
     internal IProjectSettingsSchema? Schema => assembly?.Schema;
     internal object? Values { get; private set; }
+    internal string? DefaultsJson { get; private set; }
     internal string? UserSettingsError { get; private set; }
 
     public ProjectSettingsSession(EditorOptions options)
     {
+        this.options = options;
         using var manifest = JsonDocument.Parse(File.ReadAllText(options.Project));
         if (!manifest.RootElement.TryGetProperty("settings", out var settings)) { return; }
         if (settings.ValueKind != JsonValueKind.Object || settings.GetProperty("version").GetInt32() != 1)
@@ -33,6 +36,7 @@ public sealed class ProjectSettingsSession : IDisposable
                 var defaultsPath = Inside(root, defaults.GetString());
                 Values = schema.Apply(Values, ReadLimited(defaultsPath));
             }
+            DefaultsJson = schema.Serialize(Values);
             if (ProjectUserSettings.Persistent(options))
             {
                 var userPath = Path.Combine(ProjectUserSettings.DirectoryFor(options), "project-settings.json");
@@ -52,6 +56,39 @@ public sealed class ProjectSettingsSession : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    internal void ReplaceValues(string json)
+    {
+        var schema = Schema ?? throw new InvalidOperationException("Project settings are unavailable.");
+        Values = schema.Apply(schema.CreateDefaults(), json);
+    }
+
+    internal void SaveApplied(string json)
+    {
+        if (!ProjectUserSettings.Persistent(options)) { return; }
+        Save("project-settings.json", json);
+        UserSettingsError = null;
+    }
+
+    internal void SavePreset(string json) => Save("project-settings-preset.json", json);
+
+    internal string LoadPreset() => ReadLimited(Path.Combine(ProjectUserSettings.DirectoryFor(options), "project-settings-preset.json"));
+
+    private void Save(string name, string json)
+    {
+        var schema = Schema ?? throw new InvalidOperationException("Project settings are unavailable.");
+        _ = schema.Apply(schema.CreateDefaults(), json);
+        var directory = ProjectUserSettings.DirectoryFor(options);
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, name);
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, json);
+            File.Move(temporary, path, true);
+        }
+        finally { if (File.Exists(temporary)) { File.Delete(temporary); } }
     }
 
     private static string ReadLimited(string path)
@@ -83,6 +120,7 @@ public sealed class ProjectSettingsSession : IDisposable
     public void Dispose()
     {
         Values = null;
+        DefaultsJson = null;
         assembly?.Dispose();
         assembly = null;
     }
