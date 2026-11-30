@@ -3,6 +3,7 @@
 #include "project/project.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
+#include "renderer/project_requirements.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/scene_renderer.hpp"
 #include "rendergraph/pool.hpp"
@@ -182,6 +183,15 @@ int main(int argc, char** argv)
     try
     {
         Require(argc == 6, "Expected backend, module, project, shaders, output");
+        renderer::ValidateProjectRequirements(0, false, false, false);
+        renderer::ValidateProjectRequirements(7, true, true, true);
+        Fails([] { renderer::ValidateProjectRequirements(1, false, true, true); },
+              "acceleration structures");
+        Fails([] { renderer::ValidateProjectRequirements(2, true, false, true); }, "Ray Query");
+        Fails([] { renderer::ValidateProjectRequirements(4, true, true, false); },
+              "ray tracing pipeline");
+        Fails([] { renderer::ValidateProjectRequirements(8, true, true, true); },
+              "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);
         const auto source = std::filesystem::path(argv[3]);
         const auto output = std::filesystem::path(argv[5]);
@@ -277,6 +287,12 @@ int main(int argc, char** argv)
             {
                 auto modules = std::make_shared<renderer::ProjectModules>(
                     std::vector<std::filesystem::path>{modulePath});
+                Require(modules->Pipeline("test.raytracing").requirements ==
+                            (RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
+                             RENDERLAB_PROJECT_REQUIRE_RAY_QUERY),
+                        "Project pipeline requirements were not registered");
+                Require(modules->Pipeline("test.empty").requirements == 0,
+                        "Undeclared project requirements must default to zero");
                 renderer::SceneRenderer renderer(*runtime,
                                                  deviceOptions.backend == rhi::Backend::Dx12
                                                      ? shader::Target::Dxil

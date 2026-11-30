@@ -4,12 +4,15 @@
 
 /* Same-build interface: graph, frame and runtime are borrowed C++ objects from this build. */
 #define RENDERLAB_PROJECT_MODULE_ABI 1u
-#define RENDERLAB_PROJECT_GRAPH_ABI 8u
+#define RENDERLAB_PROJECT_GRAPH_ABI 9u
 #define RENDERLAB_PROJECT_FORWARD 1u
 #define RENDERLAB_PROJECT_EMPTY 2u
 #define RENDERLAB_PROJECT_DEFERRED 3u
 #define RENDERLAB_PROJECT_RAYTRACING 4u
 #define RENDERLAB_PROJECT_PATHTRACING 5u
+#define RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE 1u
+#define RENDERLAB_PROJECT_REQUIRE_RAY_QUERY 2u
+#define RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE 4u
 #if defined(_DLL)
 #define RENDERLAB_PROJECT_DYNAMIC_CRT 1u
 #else
@@ -77,6 +80,7 @@ extern "C"
         uint32_t base;
         rl_project_pipeline_build_fn build;
         void* user;
+        uint32_t requirements;
     } rl_project_pipeline_builder_v1;
     typedef struct rl_project_pipeline_table_v1
     {

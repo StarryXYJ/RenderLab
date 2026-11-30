@@ -15,6 +15,7 @@
 #include "renderer/pipeline.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
+#include "renderer/project_requirements.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/project_shader_frame.hpp"
 #include "renderer/shadow.hpp"
@@ -1324,6 +1325,9 @@ void SceneRenderer::ValidateOptions(const SceneRenderOptions& options)
         if (!impl_->projectModules)
             throw std::invalid_argument("Project pipeline requires its modules");
         const auto& projectPipeline = impl_->projectModules->Pipeline(options.projectPipeline);
+        ValidateProjectRequirements(
+            projectPipeline.requirements, impl_->runtime.SupportsAccelerationStructures(),
+            impl_->runtime.SupportsRayQuery(), impl_->runtime.SupportsRayTracingPipeline());
         if (options.pipeline != ProjectBase(projectPipeline.base))
             throw std::invalid_argument("Project pipeline base does not match the host mode");
         if (projectPipeline.base == RENDERLAB_PROJECT_EMPTY && options.view != SceneView::Final &&
@@ -1457,6 +1461,9 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         if (!self.projectModules)
             throw std::invalid_argument("Project pipeline requires its modules");
         const auto& projectPipeline = self.projectModules->Pipeline(options.projectPipeline);
+        ValidateProjectRequirements(
+            projectPipeline.requirements, self.runtime.SupportsAccelerationStructures(),
+            self.runtime.SupportsRayQuery(), self.runtime.SupportsRayTracingPipeline());
         if (options.pipeline != ProjectBase(projectPipeline.base))
             throw std::invalid_argument("Project pipeline base does not match the host mode");
         emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;

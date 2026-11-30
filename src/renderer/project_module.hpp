@@ -42,6 +42,7 @@ struct ProjectPipeline
     std::vector<std::string> nodes;
     rl_project_pipeline_build_fn build = nullptr;
     void* user = nullptr;
+    uint32_t requirements = 0;
 };
 /** @brief Validated module set. Callbacks remain valid while this owner is alive. */
 class ProjectModules final

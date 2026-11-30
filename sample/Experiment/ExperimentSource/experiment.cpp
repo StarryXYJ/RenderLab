@@ -295,7 +295,8 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.compute", RENDERLAB_PROJECT_DEFERRED,
      ComputePipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.rayquery", RENDERLAB_PROJECT_RAYTRACING,
-     RayQueryPipeline, nullptr}};
+     RayQueryPipeline, nullptr,
+     RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY}};
 const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 4, builders};
 } // namespace
 

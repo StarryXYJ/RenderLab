@@ -38,6 +38,14 @@ Graph 中以 `AccelerationStructureRead` 声明对应存储的读取，并按值
 直接当作 Ray Query 的通用表面求值接口。设备能力声明、独立准备和 Ray Query 表面
 读取仍待实现，不应将此访问入口解释为这些能力已经完成。
 
+项目 C++ 管线描述的 `requirements` 可按位声明
+`RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE`、`RENDERLAB_PROJECT_REQUIRE_RAY_QUERY`
+和 `RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE`。省略尾部初始化时为零；旧式节点
+列表和 C# Forward 描述没有额外需求。模块注册拒绝未知标志；Renderer 在验证配置及实际
+构帧时检查 Runtime 已启用的能力并报告缺少的功能。标志分别声明，Ray Query 项目需同时
+声明它实际使用的加速结构需求。此检查不创建设备、不启用新特性，也不要求或准备场景
+资源；当前宿主创建设备的能力策略和内置基底各自的检查仍然生效。
+
 `context.State<T>(instanceId, factory)` 为管线及节点实例保存项目自有状态，如 Shader 和
 Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项会拒绝。状态归当前 Renderer
 会话，切换场景或项目会释放；Graph 及在途提交仍保活模块和所需资源。它不是配置存储，
@@ -164,7 +172,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 8，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 9，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 

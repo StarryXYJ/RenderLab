@@ -146,8 +146,15 @@ struct ProjectModules::Impl
                          source.base != RENDERLAB_PROJECT_RAYTRACING &&
                          source.base != RENDERLAB_PROJECT_PATHTRACING))
                         throw std::invalid_argument("Invalid project pipeline builder");
+                    constexpr uint32_t knownRequirements =
+                        RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
+                        RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
+                        RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE;
+                    if (source.requirements & ~knownRequirements)
+                        throw std::invalid_argument("Unknown project pipeline requirement");
                     ProjectPipeline pipeline{
-                        Id(source.id), source.base, {}, source.build, source.user};
+                        Id(source.id), source.base, {}, source.build, source.user,
+                        source.requirements};
                     if (pipeline.id.starts_with("renderlab."))
                         throw std::invalid_argument(
                             "Project pipeline ID uses reserved renderlab namespace");
