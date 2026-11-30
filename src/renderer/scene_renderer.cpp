@@ -1463,6 +1463,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     bool projectSceneAcceleration = false;
     bool projectSceneSurfaces = false;
     bool projectDeferredInputs = false;
+    bool projectLocalLighting = false;
     bool projectRayShadowInputs = false;
     bool projectReflectionInputs = false;
     bool projectPathInputs = false;
@@ -1481,6 +1482,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
         projectDeferredInputs =
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) != 0;
+        projectLocalLighting =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING) != 0;
         projectRayShadowInputs =
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) != 0;
         projectReflectionInputs =
@@ -2676,11 +2679,12 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         const std::vector<double> inverseValues(inverse.values.begin(), inverse.values.end());
         prepare.constants[self.deferredLighting->BlockBinding(pass, "DeferredLightingParameters")] =
             {{"InverseViewProjection", {"float4x4", 1, inverseValues}},
-             {"RayTracedShadows", {"uint", 1, {rayTracing ? 1.0 : 0.0}}}};
+             {"RayTracedShadows", {"uint", 1, {rayTracing ? 1.0 : 0.0}}},
+             {"UseLocalLighting", {"uint", 1, {projectLocalLighting ? 1.0 : 0.0}}}};
         for (const auto name :
              {"GBufferAlbedoMetallic", "GBufferNormalRoughness", "GBufferEmissionOcclusion",
               "CameraDepth", "EnvironmentAtlas", "BrdfLut", "MainLightShadow", "ShadowVisibility",
-              "LtcMatrix", "LtcAmplitude", "AreaShadow0", "AreaShadow1"})
+              "LtcMatrix", "LtcAmplitude", "AreaShadow0", "AreaShadow1", "LocalLighting"})
             prepare.deferredResources.insert(self.deferredLighting->ResourceBinding(pass, name));
         auto prepared = self.materials.Prepare(
             self.deferredLighting,
@@ -2711,6 +2715,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                                     binding.space});
         }
         const std::map<std::string, std::string> textureNames{
+            {"LocalLighting", projectLocalLighting ? "Deferred.LocalLighting"
+                                                   : importTexture(self.textures.at("white/Linear"))},
             {"GBufferAlbedoMetallic", "GBuffer.AlbedoMetallic"},
             {"GBufferNormalRoughness", "GBuffer.NormalRoughness"},
             {"GBufferEmissionOcclusion", "GBuffer.EmissionOcclusion"},

@@ -27,7 +27,7 @@ if(BUILD_TESTING)
             $<TARGET_FILE_DIR:restirgi_history_tests> VERBATIM)
 
     add_executable(restirgi_reference_tests reference_tests.cpp)
-    target_link_libraries(restirgi_reference_tests PRIVATE renderlab_options renderlab_renderer
+    target_link_libraries(restirgi_reference_tests PRIVATE renderlab_options renderlab_samples renderlab_renderer
         renderlab_rendergraph renderlab_rhi renderlab_shader renderlab_core renderlab_platform)
     add_dependencies(restirgi_reference_tests restirgi_project renderlab_scene_shaders)
     add_custom_command(TARGET restirgi_reference_tests POST_BUILD
@@ -59,6 +59,10 @@ if(BUILD_TESTING)
             add_test(NAME gpu.${backend}.restirdi_reuse COMMAND restirgi_reference_tests
                 ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
                 "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirdi-reuse-${backend}" di-reuse)
+            add_test(NAME gpu.${backend}.restir_composition COMMAND restirgi_reference_tests
+                ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
+                "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restir-composition-${backend}" compose)
+            set_tests_properties(gpu.${backend}.restir_composition PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 300)
             set_tests_properties(gpu.${backend}.restirdi_reuse PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
             set_tests_properties(gpu.${backend}.restirdi_initial PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
         endforeach()

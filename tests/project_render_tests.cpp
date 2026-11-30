@@ -203,7 +203,25 @@ int main(int argc, char** argv)
                                                  RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
         renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
                                              RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
-        Fails([] { renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY, 512); },
+        renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                             RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                                 RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING);
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                                     RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING);
+            },
+            "requires deferred inputs");
+        Fails(
+            []
+            {
+                renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_DEFERRED,
+                                                     RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
+                                                         RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
+            },
+            "on the empty base");
+        Fails([] { renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY, 1u << 31); },
               "Unknown project pipeline requirement");
         Fails(
             []
@@ -259,7 +277,7 @@ int main(int argc, char** argv)
         Fails([] { renderer::ValidateProjectRequirements(256, true, false, true); }, "Ray Query");
         Fails([] { renderer::ValidateProjectRequirements(256, true, true, false); },
               "ray tracing pipeline");
-        Fails([] { renderer::ValidateProjectRequirements(512, true, true, true); },
+        Fails([] { renderer::ValidateProjectRequirements(1u << 31, true, true, true); },
               "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);
         const auto source = std::filesystem::path(argv[3]);

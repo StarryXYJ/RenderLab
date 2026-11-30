@@ -5,6 +5,7 @@
 #include "rhi/device.hpp"
 #include "rhi/runtime.hpp"
 #include "rhi/upload.hpp"
+#include "samples/common/image_io.hpp"
 
 #include <algorithm>
 #include <array>
@@ -735,6 +736,252 @@ void ProfileReuse(rhi::Device& device, shader::Target shaderTarget,
                           << " tracked_peak_bytes=" << runtime->GetMemoryStats().highWater << '\n';
             }
 }
+constexpr std::array<const char*, 5> SceneModes{"renderlab.deferred", "restirgi.di",
+                                                "restirgi.baseline", "restirgi.di-gi",
+                                                "renderlab.pathtracing"};
+
+void CheckComposition(rhi::Runtime& runtime, shader::Target shaderTarget,
+                      const std::filesystem::path& project, const std::filesystem::path& shaders,
+                      std::string_view sceneName)
+{
+    renderer::SceneRenderer renderer(runtime, shaderTarget, project, shaders, sceneName);
+    auto target = runtime.CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
+    auto state = rhi::State::Undefined;
+    auto settings = std::make_shared<renderer::ProjectSettings>();
+    settings->version = 1;
+    settings->values = {{"restirgi.sample-seed", 71},
+                        {"restirgi.temporal-reuse", false},
+                        {"restirgi.di-seed", 37},
+                        {"restirgi.di-temporal", false}};
+    renderer::SceneRenderOptions options;
+    options.projectSettings = settings;
+    options.sceneHdrDiagnostics = true;
+    const auto capture = [&](std::string_view id)
+    {
+        renderer.SelectPipeline(id, options);
+        const auto frame = renderer.Render(target, state, nullptr, false, {}, options);
+        state = rhi::State::CopySource;
+        runtime.Wait(frame.completion);
+        return Read(frame.sceneHdr);
+    };
+    const auto checkAddition = [&]()
+    {
+        auto indirect = capture(SceneModes[2]);
+        Accumulate(indirect, capture(SceneModes[0]), -1);
+        auto combined = capture(SceneModes[1]);
+        Accumulate(combined, indirect, 1);
+        Require(Compare(combined, capture(SceneModes[3])).mse < 1e-10,
+                "Switching direct lighting changed the additive indirect contribution");
+        return indirect;
+    };
+    const auto unobstructedGi = checkAddition();
+    const auto deferred = capture(SceneModes[0]);
+    auto& document = renderer.Document();
+    const auto full = capture(SceneModes[1]);
+    const auto local = capture("restirgi.direct");
+    const auto original = document.objects;
+    for (auto& object : document.objects)
+    {
+        if (object.pointLight)
+            object.pointLight->intensity = 0;
+        if (object.areaLight)
+            object.areaLight->radiance = {};
+    }
+    auto retained = capture(SceneModes[0]);
+    Require(Compare(retained, capture(SceneModes[1])).mse < 1e-10,
+            "Zero local lights changed retained Deferred terms");
+    document.objects = original;
+    // Turning off radiance also turns the visible emitter black. Compare only lit receivers.
+    settings->values["restirgi.surface-diagnostics"] = true;
+    renderer.SelectPipeline(SceneModes[2], options);
+    const auto surfaceFrame = renderer.Render(target, state, nullptr, false, {}, options);
+    runtime.Wait(surfaceFrame.completion);
+    const auto receiver = ReadPixels(surfaceFrame.sceneHdr, Width, Height);
+    settings->values["restirgi.surface-diagnostics"] = false;
+    Accumulate(retained, local, 1);
+    for (size_t i = 0; i < full.size(); ++i)
+        if (receiver[i][3] != 0)
+            for (size_t c = 0; c < 3; ++c)
+                Require(std::abs(full[i][c] - retained[i][c]) < 2e-5f,
+                        "Local direct lighting counted twice");
+        else
+            Require(full[i] == deferred[i], "DI changed background, Unlit or a visible emitter");
+    if (sceneName == "CornellBox.scene")
+    {
+        auto floor =
+            std::ranges::find_if(document.objects, [](const auto& o) { return o.name == "floor"; });
+        Require(floor != document.objects.end(), "Missing Cornell fixture");
+        auto glass = *floor;
+        glass.id = "c714a345ecd64753a6d43ea657919f80";
+        glass.transform.position = {0, 1.5f, 2};
+        glass.transform.scale = {1, 1, .03f};
+        glass.mesh->materials.begin()->second = "ab5c2950f38e5c4ca9ad267b894b375d";
+        document.objects.push_back(glass);
+        const auto withGlass = capture(SceneModes[1]);
+        Require(Compare(full, withGlass).mse > 1e-5, "Glass fixture did not affect display");
+        const auto behindGlass = checkAddition();
+        double before = 0, after = 0;
+        for (size_t i = 0; i < full.size(); ++i)
+            if (full[i] != withGlass[i])
+            {
+                before += unobstructedGi[i][1];
+                after += behindGlass[i][1];
+            }
+        Require(before > 0 && after > 0 && after < .9 * before,
+                "Transparent layer did not attenuate opaque indirect light");
+        settings->values["restirgi.sample-seed"] = -1;
+        settings->values["restirgi.temporal-reuse"] = true;
+        settings->values["restirgi.history-diagnostics"] = true;
+        const auto count = [&]()
+        {
+            const auto pixels = capture(SceneModes[3]);
+            float maximum = 0;
+            for (const auto& pixel : pixels)
+                maximum = std::max(maximum, pixel[0]);
+            return maximum;
+        };
+        Require(count() == 4 && count() == 8, "Combined GI failed to acquire consecutive history");
+        (void)capture(SceneModes[0]);
+        Require(count() == 4, "Combined GI reused stale history after a pipeline switch");
+    }
+}
+
+struct BudgetFrame
+{
+    double totalMs = 0;
+    Image mean;
+};
+
+void MeasureComposition(rhi::Device& device, shader::Target shaderTarget,
+                        const std::filesystem::path& project, const std::filesystem::path& shaders,
+                        const std::filesystem::path& output, std::string_view sceneName)
+{
+    // Each view is held for budget matching. First-frame images separately capture the transition.
+    constexpr std::array<uint32_t, 4> poses{0, 16, 17, 24};
+    constexpr size_t path = SceneModes.size() - 1;
+    std::array<Image, poses.size()> reference;
+    std::array<std::array<Image, poses.size()>, SceneModes.size()> trajectory;
+    std::array<std::array<std::vector<BudgetFrame>, poses.size()>, SceneModes.size()> history;
+    for (size_t run = 0; run <= SceneModes.size(); ++run)
+    {
+        const bool high = run == SceneModes.size();
+        const size_t mode = high ? path : run;
+        auto runtime = device.CreateRuntime();
+        renderer::SceneRenderer renderer(*runtime, shaderTarget, project, shaders, sceneName);
+        auto& document = renderer.Document();
+        const auto start = document.Get(document.activeCamera).transform;
+        auto target = runtime->CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
+        auto state = rhi::State::Undefined;
+        renderer::SceneRenderOptions options;
+        renderer.SelectPipeline(SceneModes[mode], options);
+        options.reflectionDenoise = options.reflectionTemporal = false;
+        options.pathSeed = high ? 1001 : 931;
+        const auto submit = [&](bool display)
+        {
+            auto result = renderer.Render(target, state, nullptr, display, {}, options);
+            state = rhi::State::CopySource;
+            runtime->Wait(result.completion);
+            return result;
+        };
+        for (int warmup = 0; warmup < 8; ++warmup)
+            (void)submit(false);
+        ++options.pathSeed;
+        options.profile = !high;
+        for (size_t pose = 0; pose < poses.size(); ++pose)
+        {
+            SetView(document, start, poses[pose]);
+            const size_t count = high ? PathFrames : mode == path ? 8 : 48;
+            const auto stem = output / (std::string(high ? "reference" : SceneModes[mode]) + "-" +
+                                        std::to_string(poses[pose]));
+            double gpuMs = 0;
+            Image sum(Width * Height);
+            for (size_t i = 0; i < count; ++i)
+            {
+                options.sceneHdrDiagnostics = !high || i + 1 == count;
+                const bool display = high ? i + 1 == count : i == 0;
+                const auto frame = submit(display);
+                if (display)
+                    samples::SaveImage(stem.string() + ".bmp", frame.pixels->Map(), Width, Height,
+                                       rhi::TextureRowPitch(Width));
+                if (!options.sceneHdrDiagnostics)
+                    continue;
+                const auto hdr = Read(frame.sceneHdr);
+                if (mode == path)
+                    Require(frame.reflectionSamples == (i + 1) * renderer::PathSamplesPerFrame,
+                            "Path reference carried samples across poses");
+                if (high)
+                {
+                    reference[pose] = hdr;
+                    WritePfm(stem.string() + ".pfm", hdr);
+                    continue;
+                }
+                for (const auto& pass : frame.profile.Read(*runtime))
+                    if (!pass.name.ends_with("Readback"))
+                        gpuMs += pass.nanoseconds * 1e-6;
+                Require(gpuMs > 0, "Missing composition timestamps");
+                Image mean = hdr;
+                if (mode != path)
+                {
+                    Accumulate(sum, hdr, 1);
+                    for (size_t j = 0; j < sum.size(); ++j)
+                        for (size_t c = 0; c < 3; ++c)
+                            mean[j][c] = sum[j][c] / float(i + 1);
+                }
+                history[mode][pose].push_back({gpuMs, std::move(mean)});
+                if (i == 0)
+                    WritePfm(stem.string() + ".pfm", hdr);
+            }
+        }
+        if (!high)
+        {
+            constexpr std::array<uint32_t, 4> captureAt{15, 16, 17, 24};
+            options.profile = false;
+            for (uint32_t frame = 0; frame < 32; ++frame)
+            {
+                SetView(document, start, frame);
+                const auto found = std::ranges::find(captureAt, frame);
+                options.sceneHdrDiagnostics = found != captureAt.end();
+                const auto result = submit(options.sceneHdrDiagnostics);
+                if (found == captureAt.end())
+                    continue;
+                const auto pose = std::distance(captureAt.begin(), found);
+                const auto stem = output / (std::string(SceneModes[mode]) + "-trajectory-" +
+                                            std::to_string(frame));
+                trajectory[mode][pose] = Read(result.sceneHdr);
+                WritePfm(stem.string() + ".pfm", trajectory[mode][pose]);
+                samples::SaveImage(stem.string() + ".bmp", result.pixels->Map(), Width, Height,
+                                   rhi::TextureRowPitch(Width));
+            }
+        }
+        std::cout << sceneName << ' ' << (high ? "reference" : SceneModes[mode])
+                  << " tracked_peak_bytes=" << runtime->GetMemoryStats().highWater << '\n';
+    }
+    for (size_t pose = 0; pose < poses.size(); ++pose)
+        for (size_t m = 0; m < path; ++m)
+        {
+            const auto& rt = history[m][pose];
+            const auto& pt = history[path][pose];
+            // Every mode gets the same measured 64 spp PT budget at this pose.
+            const auto& budget = pt.back();
+            const auto closest =
+                std::ranges::min_element(rt, {}, [&](const BudgetFrame& frame)
+                                         { return std::abs(frame.totalMs - budget.totalMs); });
+            const auto frames = std::distance(rt.begin(), closest) + 1;
+            const auto label = std::string(SceneModes[m]) + "-" + std::to_string(poses[pose]);
+            WritePfm(output / (label + "-budget.pfm"), closest->mean);
+            WritePfm(output / (label + "-pt-budget.pfm"), budget.mean);
+            std::cout << sceneName << ' ' << label << " frames=" << frames
+                      << " pt_spp=" << pt.size() * renderer::PathSamplesPerFrame
+                      << " gpu_ms=" << closest->totalMs << " pt_gpu_ms=" << budget.totalMs
+                      << " mean_frame_ms=" << rt.back().totalMs / rt.size()
+                      << " first_frame_mse=" << Compare(rt.front().mean, reference[pose]).mse
+                      << " trajectory_mse=" << Compare(trajectory[m][pose], reference[pose]).mse
+                      << " pt_trajectory_mse="
+                      << Compare(trajectory[path][pose], reference[pose]).mse
+                      << " budget_mse=" << Compare(closest->mean, reference[pose]).mse
+                      << " pt_budget_mse=" << Compare(budget.mean, reference[pose]).mse << '\n';
+        }
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -744,7 +991,8 @@ int main(int argc, char** argv)
         Require(argc == 5 || argc == 6, "Expected backend, project, shaders, output and mode");
         const std::string_view mode = argc == 6 ? argv[5] : "reference";
         Require(mode == "reference" || mode == "reuse" || mode == "performance" ||
-                    mode == "direct" || mode == "di-reuse" || mode == "di-performance",
+                    mode == "direct" || mode == "di-reuse" || mode == "di-performance" ||
+                    mode == "compose" || mode == "compose-performance",
                 "Unknown comparison mode");
         const std::string_view backend = argv[1];
         Require(backend == "dx12" || backend == "vulkan", "Unknown backend");
@@ -754,9 +1002,10 @@ int main(int argc, char** argv)
         renderlab::rhi::DeviceOptions options;
         options.backend =
             backend == "dx12" ? renderlab::rhi::Backend::Dx12 : renderlab::rhi::Backend::Vulkan;
-        options.validation = (mode == "performance" || mode == "di-performance")
-                                 ? renderlab::rhi::ValidationMode::Off
-                                 : renderlab::rhi::ValidationMode::On;
+        options.validation =
+            (mode == "performance" || mode == "di-performance" || mode == "compose-performance")
+                ? renderlab::rhi::ValidationMode::Off
+                : renderlab::rhi::ValidationMode::On;
         auto device = renderlab::rhi::CreateDevice(options, logger);
         const auto shaderTarget =
             backend == "dx12" ? renderlab::shader::Target::Dxil : renderlab::shader::Target::Spirv;
@@ -772,7 +1021,13 @@ int main(int argc, char** argv)
             for (std::string_view scene : {"CornellBox.scene", "LightStress.scene"})
             {
                 const auto directory = output / std::filesystem::path(scene).stem();
-                if (mode == "reuse" || mode == "di-reuse" || mode == "di-performance")
+                if (mode == "compose" || mode == "compose-performance")
+                {
+                    std::filesystem::create_directories(directory);
+                    CheckComposition(*runtime, shaderTarget, argv[2], argv[3], scene);
+                    MeasureComposition(*device, shaderTarget, argv[2], argv[3], directory, scene);
+                }
+                else if (mode == "reuse" || mode == "di-reuse" || mode == "di-performance")
                 {
                     std::filesystem::create_directories(directory);
                     MeasureReuse(*runtime, shaderTarget, argv[2], argv[3], directory, scene,

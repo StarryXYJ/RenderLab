@@ -57,9 +57,11 @@ renderer::SceneRenderOptions RenderOptions(const Options& options)
 std::string SelectScenePipeline(renderer::SceneRenderer& scene, const Options& options,
                                 renderer::SceneRenderOptions& render)
 {
-    const auto id = !options.pipelineExplicit && !scene.ProjectDefaultPipeline().empty()
-                        ? std::string(scene.ProjectDefaultPipeline())
-                        : "renderlab." + options.pipeline;
+    std::string id = options.pipeline;
+    if (!options.pipelineExplicit && !scene.ProjectDefaultPipeline().empty())
+        id = scene.ProjectDefaultPipeline();
+    else if (id == "forward" || id == "deferred" || id == "raytracing" || id == "pathtracing")
+        id = "renderlab." + id;
     scene.SelectPipeline(id, render);
     scene.ValidateOptions(render);
     return id;

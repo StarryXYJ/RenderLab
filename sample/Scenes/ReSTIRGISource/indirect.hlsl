@@ -15,6 +15,7 @@ cbuffer Parameters : register(b4)
     row_major float4x4 ViewProjection;
     float4 Camera, LightDirection, LightColor, Options, Mode;
     float4 AreaLights[10];
+    uint SubmissionIndex;
 };
 #ifdef SPIRV
 [[vk::image_format("rgba32f")]]
@@ -174,6 +175,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     if (id.x >= width || id.y >= height) return;
     uint pixel = id.x + id.y * width;
     Reservoir reservoir = (Reservoir)0;
+    const bool historyValid = Options.z > 0 && asuint(PreviousView[4].x) + 1u == SubmissionIndex;
     float4 direct = Mode.y > 0 ? float4(0, 0, 0, 1) : Direct.Load(int3(id.xy, 0));
     float depth = Depth.Load(int3(id.xy, 0));
     float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
@@ -181,7 +183,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     {
         Output[id.xy] = Options.w == 5 ? float4(direct.rgb, 0) :
                         Options.w > 1.5 ? 0 :
-                        Options.w > 0 ? float4(0, Options.z, 0, 1) : direct;
+                        Options.w > 0 ? float4(0, historyValid, 0, 1) : direct;
         Reservoirs[pixel] = reservoir;
         return;
     }
@@ -227,7 +229,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         }
     }
     reservoir.weights.y = candidateCount;
-    if (Options.z > 0)
+    if (historyValid)
     {
         if (Mode.x <= 0)
             ReservoirMergeSameReceiver(reservoir, PreviousReservoirs[pixel], Random(state));
@@ -277,7 +279,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
                      dot(reservoir.secondaryRadiance.xyz, float3(.2126, .7152, .0722)), 1)
             : 0;
     else
-        Output[id.xy] = Options.w > 0 ? float4(reservoir.weights.y, Options.z, 0, 1)
+        Output[id.xy] = Options.w > 0 ? float4(reservoir.weights.y, historyValid, 0, 1)
                                      : direct + float4(indirect, 0);
 }
 

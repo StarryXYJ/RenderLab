@@ -85,9 +85,13 @@ Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项
 的 Forward 帧准备，因此此例尚不代表准备工作已按各阶段独立请求。
 
 `RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS` 请求宿主准备 GBuffer 绘制和 Deferred
-照明所需的帧数据；项目仍需自行构建 GBuffer、阴影、照明和透明等阶段。
-`example.composed-deferred` 展示从空基底组合这些 Feature。该标志可用于空、Deferred
-或 Ray Tracing 基底，不能与 Forward 或 Path Tracing 基底组合；它不会自行执行 Pass。
+照明所需的帧数据。项目自行构建 GBuffer、阴影、照明和透明等阶段。此标志支持空、Deferred 和 Ray Tracing 基底。`example.composed-deferred` 展示从空基底组合这些 Feature。
+
+`RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING` 配合空基底和 Deferred 输入使用。项目在
+Deferred 照明前写入与视口同尺寸的线性 HDR 纹理 `Deferred.LocalLighting`，提供点灯
+和矩形灯在不透明接收面上的直接光之和。Deferred 在原有位置读取该项，继续计算主方向光、
+IBL、自发光和可见灯面。透明物体仍使用 Forward 照明。示例为 `restirgi.di`。
+
 空基底项目可进一步声明 `RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS` 和
 `RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS`，分别准备 Ray Query 阴影与反射
 Feature 所需输入。前者要求同时声明 Deferred 输入；后者要求同时声明阴影输入。

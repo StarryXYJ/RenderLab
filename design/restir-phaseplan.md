@@ -4,8 +4,7 @@
 
 在现有 ReSTIR 项目中分别估计不透明表面的直接光和一次漫反射间接光。DI 重采样主表面到光源的连接，GI 重采样主表面到次级表面的路径。首版覆盖静态场景和相机运动，沿用项目现有灯数上限。动态物体历史复用、多次间接反弹、间接镜面、透明光传输和更大灯光规模留作后续课题。
 
-- **已完成 P1–P4。** GI 支持一次漫反射间接光，DI 支持至多八盏点灯、两盏矩形灯的直接光。静止 GI 和时域 DI 已通过双后端场景对照，GI 运动重连及空间复用仍是实验选项。
-- **下一项为 P5。** 接入可分别选择的整图组合，以高样本 PathTracing 记录各模式仍有的差距。
+**P1–P5 已完成。** 项目提供 Deferred、DI、Deferred + GI 和 DI + GI 四种整图组合，默认使用 Deferred + GI。DI 时域在静止多灯场景中降低了误差和阴影射线开销。以 4096 spp PathTracing 为参考，两场景的 DI + GI 整图误差仍高于相近 GPU 时间的低样本 PathTracing。
 
 ## P1 建立参考与验证 GI 基线
 
@@ -41,12 +40,20 @@
 
 ## P5 合成与最终验收
 
-**待开始。** 依赖 P2、P4。
+**已完成，2026 年 11 月 30 日。** Editor 和 Player 可选择 Deferred、DI、Deferred + GI、DI + GI。点灯和矩形灯的直接光在 Deferred 的同一位置替换，主方向光、IBL、自发光和可见灯面继续由原管线绘制。GI 先叠加到不透明层，随后绘制透明物体。固定种子逐像素检查覆盖局部光与保留项相加、GI 增量一致和玻璃对 GI 的衰减。切换管线后的历史冷启动另有检查。
 
-- 在项目中对照四种组合：Deferred 基线、DI 替换受支持的直接光项、Deferred 加 GI、DI 与 GI 同时启用。GI 独立叠加间接贡献，DI 和 GI 可分别退回基线。验证方向光、解析灯可见面、自发光及保留的原有光照项在合成中各计一次，开关或切换场景后历史保持有效或按规则重置。
-- 在 DX12/Vulkan 的 Cornell Box 与 LightStress 中跑静止和固定相机轨迹。比较**同 GPU 时间**的低样本 PathTracing，以及**高样本未滤波 PathTracing**。前者评价实时效率，后者量化整图差距。分别记录线性 HDR、显示结果、GPU 帧时间及峰值显存，并标明间接镜面、环境和更多反弹等积分范围差异。
-- **退出条件。** Editor/Player 均能运行项目和对照模式，双后端正确性、画质和性能达到各阶段约定。依据测量决定各模式默认状态并记录适用场景、限制与复现入口。整图达到高样本 PathTracing 不作为本版验收目标。
+- 整图参考采用 RTX 5060 Release、64×64，每个视图独立累积未滤波 PathTracing 4096 spp。时序对照采用每个视图 64 spp PathTracing 的实测 GPU Pass 总时间，选择时间最接近的完整渲染帧数，对固定视点的线性 HDR 求平均。每个模式先预热八帧，比较时排除诊断读回 Pass。另跑连续 32 帧相机轨迹，逐帧呈现，在第 15、16、17、24 帧保存正常显示和线性 HDR。
+- 关闭 validation 后，四种组合在两后端、两场景、各四个视点的累计 GPU 时间与 64 spp PathTracing 最多相差 4.8%。下表为起始视点的整图线性 RGB MSE，越低越接近 4096 spp 参考。DI + GI 在 Cornell 用 16 帧，在 LightStress 用 21–23 帧匹配预算。连续运动另有单帧结果，Cornell 第 17 帧 DI + GI 的 MSE 达 0.564，运动中的噪声明显。
+
+| 起始视点（DX12/Vulkan） | Deferred + GI | DI + GI | 64 spp PathTracing |
+| --- | ---: | ---: | ---: |
+| Cornell Box | 0.0649 | 0.0875–0.0876 | 0.00962 |
+| LightStress | 0.1578 | 0.0994–0.1075 | 0.00360 |
+
+- Editor 的 1017×773 隔离短测覆盖两后端四组合，实际应用的管线、首帧和退出状态均已核对。DI + GI 的跟踪分配峰值为 449–451 MiB。Player 在 320×180 通过显式管线 ID 验证相同八种组合。Editor/Player 验证错误及关闭残留均为零。专项 14/14，项目模块和原有渲染相关回归 5/5，另通过 Player CLI 所在的 `core.contracts`。
+- 项目默认使用 Deferred + GI。整图 DI 模式启用 DI 时域，空间复用、GI 运动重投影及空间重连沿用显式开关。间接镜面、环境未命中、次级点灯及更多反弹仍构成与完整 PathTracing 的差距，光栅主可见性在轮廓处也与抖动路径采样不同。
+- 复现方式见[运行手册](../manual/build.md#restir-gi-项目基线)。使用 `restirgi_reference_tests.exe <backend> <project> <shaders> <output> compose-performance` 可关闭 validation 重测 GPU 时间，生成逐视图 PFM、实际显示 BMP 和等预算 HDR 图对。
 
 ## 执行记录
 
-本文件从现有原型状态起记录专项后续工作。每完成一阶段，记录实际构建、设备、后端、场景、结果和未覆盖范围，并按项目约定提交通过验收的实现阶段。使用方式与长期接口沿用手册和接口文档。
+计划和 P1–P5 分轮提交。参考图与指标位于构建目录下的 `restir-composition-{dx12,vulkan}` 和 `restir-final-perf-{dx12,vulkan}`，关闭 validation 的计时及误差记录在 `p5-perf-{dx12,vulkan}.log`。Player 和 Editor 的运行报告分别位于 `p5-player`、`p5-editor`。更大灯数、动态物体和其他设备仍待覆盖。

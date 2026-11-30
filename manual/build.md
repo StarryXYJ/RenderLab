@@ -641,22 +641,18 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 
 ### ReSTIR GI 项目基线
 
-`sample/Scenes/ReSTIRGI.rlproject` 与示例项目共用同一 `Assets`，默认打开 Cornell Box；
-它使用独立项目 ID 和原生模块。当前 `restirgi.baseline` 在 Deferred 直接照明上叠加
-每像素四条候选漫反射间接路径，并按贡献亮度做初始 reservoir 重采样；支持有限的方向光、
-最多两盏矩形面光源及命中表面发光；环境未命中、点光源和间接镜面暂不计入，透明表面
-的间接光不支持。静止相机和不变场景可复用上一提交帧的同像素 reservoir；相机、场景
-加速结构、材质、光照或尺寸变化时整帧重置。项目另提供默认关闭的相机运动实验：
-`{"version":1,"values":{"restirgi.motion-preview":true}}` 启用上一提交视图重投影，
-按接收点位置、法线和材质筛选并重连次级路径；场景变化仍整帧重置。该近似未完成
-反遮挡、偏差或画质验收。项目还提供默认关闭的空间
-重连实验：C++ 宿主可通过 `SceneRenderOptions::projectSettings` 传入
-`{"version":1,"values":{"restirgi.spatial-preview":true}}`；当前没有编辑器控件，
-实验的偏差和画质尚未验收，空间结果不反馈到时间历史。历史候选数
-有界，上一帧最多保留 64 个等效候选，本帧另生成 4 个；权重溢出时跳过候选可能引入
-偏差。双缓冲 reservoir 逻辑存储约 288 字节/像素，未包含其他资源。GPU 已做有限合成
-统计和历史失效测试，尚未完成与路径追踪参考的数值验收。项目和构建均为可信本地代码，
-模块和宿主须使用同一源码、编译器及构建配置。
+打开 `sample/Scenes/ReSTIRGI.rlproject`，默认场景是 Cornell Box，默认管线为 Deferred 加 GI。Editor 的 Render Settings 管线列表和 Player 的 `--pipeline` 可选择下列模式。
+
+| 整图组合 | Player 参数 | 不透明主表面 |
+| --- | --- | --- |
+| Deferred | `deferred` | 原有方向光、点灯、LTC 矩形灯、IBL 和自发光 |
+| DI | `restirgi.di` | 对最多八盏点灯和两盏矩形灯做 ReSTIR DI，保留其他 Deferred 项 |
+| Deferred + GI | `restirgi.baseline` | 在 Deferred 上叠加一次漫反射间接光 |
+| DI + GI | `restirgi.di-gi` | 组合上述 DI 与 GI，最后绘制透明层 |
+
+`restirgi.direct` 单独显示 DI 估计的局部直接光，便于与逐灯参考对照。整图 DI 默认开启时域复用，空间复用默认关闭。GI 默认复用静止视图历史，每像素每帧生成四个候选。间接光的次级求值覆盖方向光、最多两盏矩形灯和命中表面的发光。环境未命中、间接点光、镜面和多次漫反射仍有整图误差。
+
+通过 `SceneRenderOptions::projectSettings` 传入布尔键 `restirgi.di-temporal`、`restirgi.di-spatial`、`restirgi.temporal-reuse`、`restirgi.motion-preview`、`restirgi.spatial-preview` 可独立对照复用策略。DI/GI 的时域双缓冲分别为 160 和 288 B/像素。详细测量与边界见[专项阶段计划](../design/restir-phaseplan.md)。
 
 在已初始化的 x64 开发环境中，使用独立构建目录配置本项目（依赖和 DXC 位置按本手册
 前文设置），构建后运行：
@@ -669,9 +665,9 @@ cmake --build out/build/restir-gi --target restirgi_project renderlab_player
 
 `restirgi_project` 会将模块写到共享项目根目录的 `Library/Modules/restirgi.dll`；
 重建前关闭使用它的项目会话。Vulkan 可将 `--backend` 改为 `vulkan`。
-配置时启用 `-DRENDERLAB_GPU_TESTS=ON` 后，可用以下命令运行 reservoir 合成统计：
+配置时启用 `-DRENDERLAB_GPU_TESTS=ON` 后，可运行双后端历史、重采样与整图参考对照。
 
 ```powershell
-cmake --build out/build/restir-gi --target restirgi_reservoir_tests restirgi_history_tests
-ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restirgi_(reservoir|history)$' --output-on-failure
+cmake --build out/build/restir-gi --target restirgi_reservoir_tests restirgi_history_tests restirgi_reference_tests
+ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restir' --output-on-failure
 ```

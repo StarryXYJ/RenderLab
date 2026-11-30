@@ -19,6 +19,8 @@
 #define RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS 64u
 #define RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS 128u
 #define RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS 256u
+/* The builder supplies viewport-sized linear local direct light at Deferred.LocalLighting. */
+#define RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING 512u
 #if defined(_DLL)
 #define RENDERLAB_PROJECT_DYNAMIC_CRT 1u
 #else

@@ -131,137 +131,141 @@ std::shared_ptr<rhi::Pipeline> CreateDirectProgram(renderer::ProjectPipelineCont
 }
 } // namespace
 
+void AddDirect(renderer::ProjectPipelineContext& context, bool composite)
+{
+    auto& graph = context.Graph();
+    const renderer::ProjectRayScene scene(context.Frame());
+    const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+    auto parameters = MakeParameters(context);
+    const auto& settings = context.Frame().projectSettings;
+    const auto enabled = [&](const char* key) { return settings && settings->GetBool(key, false); };
+    const bool temporal =
+        !parameters.options[3] &&
+        (settings ? settings->GetBool("restirgi.di-temporal", composite) : composite);
+    const char* finalName = composite ? "Deferred.LocalLighting" : "ReSTIRDI.Output";
+    const bool spatial = !parameters.options[3] && enabled("restirgi.di-spatial");
+    parameters.reuse = {0, spatial, context.Frame().submissionIndex,
+                        enabled("restirgi.di-history-diagnostics") ? 1u
+                        : enabled("restirgi.di-ray-diagnostics")   ? 2u
+                                                                   : 0u};
+    const int trials = settings ? settings->GetInt("restirgi.di-trials", 1) : 1;
+    if (trials < 1 || trials > 16 ||
+        (trials != 1 && (temporal || spatial || parameters.options[3])))
+        throw std::invalid_argument(
+            "DI trial averaging requires 1-16 independent initial estimates");
+    parameters.sampling[0] = static_cast<uint32_t>(trials);
+    constexpr uint32_t stride = 80;
+    const uint64_t bytes = uint64_t(camera.width) * camera.height * stride;
+    renderer::ProjectHistoryBuffer history, view;
+    rendergraph::BufferHandle current, previous, previousView;
+    if (temporal || spatial)
+    {
+        const rhi::BufferDesc reservoirDesc{bytes, rhi::Memory::Device, "", true};
+        const rhi::BufferDesc viewDesc{80, rhi::Memory::Device, "", true};
+        if (temporal)
+        {
+            const auto revision = HistoryRevision(parameters, scene.AccelerationRevision(),
+                                                  camera.width, camera.height);
+            history =
+                context.History().AcquireBuffer("restirdi", "samples", reservoirDesc, revision);
+            view = context.History().AcquireBuffer("restirdi", "view", viewDesc, revision);
+        }
+        current =
+            temporal ? history.current : graph.CreateBuffer("ReSTIRDI.Candidates", reservoirDesc);
+        auto upload =
+            context.Runtime().CreateBuffer({80, rhi::Memory::Upload, "ReSTIRDI.ViewUpload"});
+        auto mapped = upload->Map();
+        std::memcpy(mapped.data(), parameters.viewProjection.data(), 64);
+        std::memcpy(mapped.data() + 64, parameters.camera.data(), 12);
+        std::memcpy(mapped.data() + 76, &parameters.reuse[2], 4);
+        const auto source =
+            graph.ImportBuffer("ReSTIRDI.ViewUpload", upload, {rhi::State::HostWrite, true});
+        auto dest = temporal ? view.current : graph.CreateBuffer("ReSTIRDI.View", viewDesc);
+        auto copy = graph.AddCopyPass("ReSTIRDI.SaveView");
+        copy.ReadBuffer(source);
+        dest = copy.WriteBuffer(dest);
+        copy.Execute([=](rendergraph::CopyContext& command) { command.Copy(source, dest, 80); });
+        if (temporal)
+            context.History().Publish(dest);
+        parameters.reuse[0] = temporal && history.previousValid && view.previousValid;
+        // A valid, single-record SRV for the cold branch. It is never indexed as history.
+        previous = parameters.reuse[0] ? history.previous : dest;
+        previousView = parameters.reuse[0] ? view.previous : dest;
+    }
+    auto constants = context.Runtime().CreateBuffer(
+        {sizeof(parameters), rhi::Memory::Upload, "ReSTIRDI.Parameters"});
+    std::memcpy(constants->Map().data(), &parameters, sizeof(parameters));
+    const auto parameterBuffer =
+        graph.ImportBuffer("ReSTIRDI.Parameters", constants, {rhi::State::HostWrite, true});
+    const auto dispatch = [&](const char* passName, const char* key, const char* entry,
+                              bool generate, bool gather, const char* outputName)
+    {
+        const auto program =
+            context.State<rhi::Pipeline>(key, [&] { return CreateDirectProgram(context, entry); });
+        graph.CreateTexture(outputName,
+                            {camera.width, camera.height, rhi::Format::Rgba32Float, true, false});
+        auto pass = graph.AddComputePass(passName);
+        const auto accelerationStorage =
+            pass.ReadBuffer(scene.Storage(), rendergraph::Use::AccelerationStructureRead);
+        const auto depth = pass.ReadTexture("CameraDepth");
+        const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
+        const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
+        const auto uniform = pass.ReadBuffer(parameterBuffer, rendergraph::Use::Uniform);
+        const auto output = pass.WriteTexture(outputName);
+        if (generate)
+        {
+            previous = pass.ReadBuffer(previous);
+            previousView = pass.ReadBuffer(previousView);
+            current = pass.WriteBuffer(current);
+        }
+        if (gather)
+            current = pass.ReadBuffer(current);
+        const auto acceleration = scene.Acceleration();
+        const auto previousBytes = parameters.reuse[0] ? bytes : stride;
+        pass.Execute(
+            [=](rendergraph::ComputeContext& command)
+            {
+                command.Bind(program);
+                command.BindAccelerationStructure(0, acceleration, accelerationStorage);
+                command.BindTexture(1, depth);
+                command.BindTexture(2, normal);
+                command.BindTexture(3, albedo);
+                command.BindBuffer(4, uniform, 0, sizeof(Parameters));
+                command.BindTexture(5, output);
+                if (generate)
+                {
+                    command.BindBuffer(6, previous, 0, previousBytes, stride);
+                    command.BindBuffer(7, current, 0, bytes, stride);
+                    command.BindBuffer(8, previousView, 0, 80, 16);
+                }
+                if (gather)
+                    command.BindBuffer(9, current, 0, bytes, stride);
+                command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
+            });
+        context.SetOutput(outputName);
+    };
+    if (temporal || spatial)
+    {
+        dispatch("ReSTIRDI.Temporal", "restirdi.temporal", "TemporalMain", true, false,
+                 spatial ? "ReSTIRDI.TemporalOutput" : finalName);
+        if (temporal)
+            context.History().Publish(current);
+        if (spatial)
+            dispatch("ReSTIRDI.Spatial", "restirdi.spatial", "SpatialMain", false, true, finalName);
+    }
+    else
+        dispatch("ReSTIRDI.Initial", "restirdi.initial", "CSMain", false, false, finalName);
+    if (enabled("restirgi.fail-before-submit"))
+        throw std::invalid_argument("intentional ReSTIR DI test failure");
+}
+
 int32_t BuildDirect(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
     {
         auto& context = *static_cast<renderer::ProjectPipelineContext*>(opaqueContext);
-        auto& graph = context.Graph();
-        const renderer::ProjectRayScene scene(context.Frame());
-        renderer::GBufferFeature().Build(graph, context.Frame());
-        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
-        auto parameters = MakeParameters(context);
-        const auto& settings = context.Frame().projectSettings;
-        const auto enabled = [&](const char* key)
-        { return settings && settings->GetBool(key, false); };
-        const bool temporal = !parameters.options[3] && enabled("restirgi.di-temporal");
-        const bool spatial = !parameters.options[3] && enabled("restirgi.di-spatial");
-        parameters.reuse = {0, spatial, context.Frame().submissionIndex,
-                            enabled("restirgi.di-history-diagnostics") ? 1u
-                            : enabled("restirgi.di-ray-diagnostics")   ? 2u
-                                                                       : 0u};
-        const int trials = settings ? settings->GetInt("restirgi.di-trials", 1) : 1;
-        if (trials < 1 || trials > 16 ||
-            (trials != 1 && (temporal || spatial || parameters.options[3])))
-            throw std::invalid_argument(
-                "DI trial averaging requires 1-16 independent initial estimates");
-        parameters.sampling[0] = static_cast<uint32_t>(trials);
-        constexpr uint32_t stride = 80;
-        const uint64_t bytes = uint64_t(camera.width) * camera.height * stride;
-        renderer::ProjectHistoryBuffer history, view;
-        rendergraph::BufferHandle current, previous, previousView;
-        if (temporal || spatial)
-        {
-            const rhi::BufferDesc reservoirDesc{bytes, rhi::Memory::Device, "", true};
-            const rhi::BufferDesc viewDesc{80, rhi::Memory::Device, "", true};
-            if (temporal)
-            {
-                const auto revision = HistoryRevision(parameters, scene.AccelerationRevision(),
-                                                      camera.width, camera.height);
-                history =
-                    context.History().AcquireBuffer("restirdi", "samples", reservoirDesc, revision);
-                view = context.History().AcquireBuffer("restirdi", "view", viewDesc, revision);
-            }
-            current = temporal ? history.current
-                               : graph.CreateBuffer("ReSTIRDI.Candidates", reservoirDesc);
-            auto upload =
-                context.Runtime().CreateBuffer({80, rhi::Memory::Upload, "ReSTIRDI.ViewUpload"});
-            auto mapped = upload->Map();
-            std::memcpy(mapped.data(), parameters.viewProjection.data(), 64);
-            std::memcpy(mapped.data() + 64, parameters.camera.data(), 12);
-            std::memcpy(mapped.data() + 76, &parameters.reuse[2], 4);
-            const auto source =
-                graph.ImportBuffer("ReSTIRDI.ViewUpload", upload, {rhi::State::HostWrite, true});
-            auto dest = temporal ? view.current : graph.CreateBuffer("ReSTIRDI.View", viewDesc);
-            auto copy = graph.AddCopyPass("ReSTIRDI.SaveView");
-            copy.ReadBuffer(source);
-            dest = copy.WriteBuffer(dest);
-            copy.Execute([=](rendergraph::CopyContext& command)
-                         { command.Copy(source, dest, 80); });
-            if (temporal)
-                context.History().Publish(dest);
-            parameters.reuse[0] = temporal && history.previousValid && view.previousValid;
-            // A valid, single-record SRV for the cold branch. It is never indexed as history.
-            previous = parameters.reuse[0] ? history.previous : dest;
-            previousView = parameters.reuse[0] ? view.previous : dest;
-        }
-        auto constants = context.Runtime().CreateBuffer(
-            {sizeof(parameters), rhi::Memory::Upload, "ReSTIRDI.Parameters"});
-        std::memcpy(constants->Map().data(), &parameters, sizeof(parameters));
-        const auto parameterBuffer =
-            graph.ImportBuffer("ReSTIRDI.Parameters", constants, {rhi::State::HostWrite, true});
-        const auto dispatch = [&](const char* passName, const char* key, const char* entry,
-                                  bool generate, bool gather, const char* outputName)
-        {
-            const auto program = context.State<rhi::Pipeline>(
-                key, [&] { return CreateDirectProgram(context, entry); });
-            graph.CreateTexture(
-                outputName, {camera.width, camera.height, rhi::Format::Rgba32Float, true, false});
-            auto pass = graph.AddComputePass(passName);
-            const auto accelerationStorage =
-                pass.ReadBuffer(scene.Storage(), rendergraph::Use::AccelerationStructureRead);
-            const auto depth = pass.ReadTexture("CameraDepth");
-            const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
-            const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
-            const auto uniform = pass.ReadBuffer(parameterBuffer, rendergraph::Use::Uniform);
-            const auto output = pass.WriteTexture(outputName);
-            if (generate)
-            {
-                previous = pass.ReadBuffer(previous);
-                previousView = pass.ReadBuffer(previousView);
-                current = pass.WriteBuffer(current);
-            }
-            if (gather)
-                current = pass.ReadBuffer(current);
-            const auto acceleration = scene.Acceleration();
-            const auto previousBytes = parameters.reuse[0] ? bytes : stride;
-            pass.Execute(
-                [=](rendergraph::ComputeContext& command)
-                {
-                    command.Bind(program);
-                    command.BindAccelerationStructure(0, acceleration, accelerationStorage);
-                    command.BindTexture(1, depth);
-                    command.BindTexture(2, normal);
-                    command.BindTexture(3, albedo);
-                    command.BindBuffer(4, uniform, 0, sizeof(Parameters));
-                    command.BindTexture(5, output);
-                    if (generate)
-                    {
-                        command.BindBuffer(6, previous, 0, previousBytes, stride);
-                        command.BindBuffer(7, current, 0, bytes, stride);
-                        command.BindBuffer(8, previousView, 0, 80, 16);
-                    }
-                    if (gather)
-                        command.BindBuffer(9, current, 0, bytes, stride);
-                    command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
-                });
-            context.SetOutput(outputName);
-        };
-        if (temporal || spatial)
-        {
-            dispatch("ReSTIRDI.Temporal", "restirdi.temporal", "TemporalMain", true, false,
-                     "ReSTIRDI.TemporalOutput");
-            if (temporal)
-                context.History().Publish(current);
-            if (spatial)
-                dispatch("ReSTIRDI.Spatial", "restirdi.spatial", "SpatialMain", false, true,
-                         "ReSTIRDI.Output");
-        }
-        else
-            dispatch("ReSTIRDI.Initial", "restirdi.initial", "CSMain", false, false,
-                     "ReSTIRDI.Output");
-        if (enabled("restirgi.fail-before-submit"))
-            throw std::invalid_argument("intentional ReSTIR DI test failure");
+        renderer::GBufferFeature().Build(context.Graph(), context.Frame());
+        AddDirect(context, false);
         return 0;
     }
     catch (const std::exception& failure)
