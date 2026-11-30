@@ -130,9 +130,9 @@ add_library(renderlab_shader STATIC
     src/shader/schema.cpp
     src/shader/spirv_reflection.cpp
     src/shader/compiler.cpp
-    src/shader/reload.cpp src/shader/watch.cpp)
+    src/shader/reload.cpp src/shader/watch.cpp src/shader/hot_compute.cpp)
 target_include_directories(renderlab_shader PUBLIC src)
-target_link_libraries(renderlab_shader PRIVATE renderlab_options renderlab_core renderlab_platform
+target_link_libraries(renderlab_shader PRIVATE renderlab_options renderlab_core renderlab_platform renderlab_rhi
     renderlab_dxc renderlab_spirv_reflect nlohmann_json::nlohmann_json ole32 dxguid)
 add_executable(renderlab_shaderc src/tools/shaderc/main.cpp)
 target_link_libraries(renderlab_shaderc PRIVATE renderlab_options renderlab_shader renderlab_platform)

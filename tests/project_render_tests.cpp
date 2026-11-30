@@ -8,17 +8,21 @@
 #include "rendergraph/pool.hpp"
 #include "rhi/device.hpp"
 #include "rhi/runtime.hpp"
+#include "shader/hot_compute.hpp"
 
 #include <Windows.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -40,6 +44,127 @@ template <class F> void Fails(F work, const std::string& text)
         return;
     }
     throw std::runtime_error("Expected failure: " + text);
+}
+void HotComputeContracts(rhi::Runtime& runtime, shader::Target target,
+                         const std::filesystem::path& root)
+{
+    const auto source = root / "hot-compute.hlsl";
+    const auto include = root / "hot-color.hlsli";
+    const auto write = [](const auto& path, const std::string& text)
+    {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output << text;
+        if (!output)
+            throw std::runtime_error("Cannot write hot shader fixture");
+    };
+    const std::string program = R"(#include "hot-color.hlsli"
+#ifdef SPIRV
+[[vk::image_format("rgba32f")]]
+#endif
+RWTexture2D<float4> Output : register(u0);
+[numthreads(1,1,1)] void CSMain(uint3 id : SV_DispatchThreadID) { Output[id.xy] = Color(); }
+)";
+    write(source, program);
+    write(include, "float4 Color() { return float4(0.25,0,0,1); }\n");
+    shader::ProgramRequest request;
+    request.entry = {rhi::ShaderStage::Compute, source, "CSMain"};
+    request.target = target;
+    if (target == shader::Target::Spirv)
+        request.defines["SPIRV"] = "1";
+    shader::HotComputePipeline shader(runtime, request, {{0, rhi::BindingKind::StorageTexture}});
+    rendergraph::Pool pool(runtime);
+    struct Readback
+    {
+        uint64_t completion;
+        std::shared_ptr<rhi::Buffer> pixels;
+    };
+    const auto render = [&](const shader::ComputeSelection& selected)
+    {
+        rendergraph::Graph graph;
+        auto color = graph.CreateTexture("Output", {1, 1, rhi::Format::Rgba32Float, true, false});
+        auto pass = graph.AddComputePass("Hot.Compute");
+        color = pass.WriteTexture(color);
+        pass.Execute(
+            [=](rendergraph::ComputeContext& context)
+            {
+                context.Bind(selected.pipeline);
+                context.BindTexture(0, color);
+                context.Dispatch(1, 1);
+            });
+        auto readback = runtime.CreateBuffer({256, rhi::Memory::Readback, "Hot.Readback"});
+        auto buffer = graph.ImportBuffer("Readback", readback, {rhi::State::CopyDest, false});
+        auto copy = graph.AddCopyPass("Hot.Readback");
+        copy.ReadTexture(color);
+        buffer = copy.WriteBuffer(buffer);
+        copy.Execute([=](rendergraph::CopyContext& context)
+                     { context.CopyTexture(buffer, color, 256, false); });
+        graph.Export(buffer, rhi::State::HostRead);
+        graph.Compile();
+        return Readback{graph.Execute(pool).completion, std::move(readback)};
+    };
+    const auto check = [&](const Readback& output, float expected)
+    {
+        runtime.Wait(output.completion);
+        float value = 0;
+        std::memcpy(&value, output.pixels->Map().data(), sizeof(value));
+        Require(std::abs(value - expected) < 1e-5f, "Hot compute GPU output mismatch");
+    };
+    const auto wait = [&](auto predicate)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            shader.Poll();
+            if (predicate())
+                return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        throw std::runtime_error("Hot compute update timed out: " + shader.Error());
+    };
+    auto initial = shader.Select();
+    Require(!initial.candidate && shader.CanSubmit(initial.generation),
+            "Initial shader unavailable");
+    const auto oldFrame = render(initial);
+    write(include, "float4 Color() { return float4(0.75,0,0,1); }\n");
+    wait([&] { return shader.Select().candidate; });
+    auto candidate = shader.Select();
+    Require(shader.CanSubmit(candidate.generation), "Fresh candidate rejected");
+    const auto newFrame = render(candidate);
+    shader.Commit(candidate.generation);
+    check(oldFrame, .25f);
+    check(newFrame, .75f);
+    check(render(shader.Select()), .75f);
+    write(include, "invalid HLSL\n");
+    wait([&] { return !shader.Error().empty(); });
+    Require(!shader.Select().candidate, "Failed compile replaced active shader");
+    check(render(shader.Select()), .75f);
+    write(include, "float4 Color() { return float4(0.5,0,0,1); }\n");
+    wait([&] { return shader.Select().candidate; });
+    candidate = shader.Select();
+    write(include, "float4 Color() { return float4(0.125,0,0,1); }\n");
+    Require(!shader.CanSubmit(candidate.generation), "Stale candidate was accepted");
+    shader.Poll();
+    wait([&] { return shader.Select().candidate; });
+    candidate = shader.Select();
+    const auto recovered = render(candidate);
+    shader.Commit(candidate.generation);
+    check(recovered, .125f);
+    write(include, "float4 Color() { return float4(0.6,0,0,1); }\n");
+    wait([&] { return shader.Select().candidate; });
+    candidate = shader.Select();
+    shader.Reject(candidate.generation, "candidate graph rejected");
+    Require(!shader.Select().candidate && shader.Error() == "candidate graph rejected",
+            "Rejected graph must preserve the active shader");
+    check(render(shader.Select()), .125f);
+    write(source, R"(#include "hot-color.hlsli"
+RWTexture2D<float4> Output : register(u0);
+RWTexture2D<float4> Extra : register(u1);
+[numthreads(1,1,1)] void CSMain(uint3 id : SV_DispatchThreadID) { Output[id.xy] = Color() + Extra[id.xy]; }
+)");
+    wait([&] { return shader.Error().find("declared layout") != std::string::npos; });
+    Require(!shader.Select().candidate, "Incompatible layout replaced active shader");
+    check(render(shader.Select()), .125f);
+    runtime.WaitIdle();
 }
 class IndependentSettingsSource final : public renderer::ProjectSettingsSource
 {
@@ -74,6 +199,10 @@ int main(int argc, char** argv)
         {
             auto runtime = device->CreateRuntime();
             runtime->SetAllocationBudget(1024ull * 1024 * 1024);
+            HotComputeContracts(*runtime,
+                                deviceOptions.backend == rhi::Backend::Dx12 ? shader::Target::Dxil
+                                                                            : shader::Target::Spirv,
+                                root);
             // Exercise buffer contents and transaction rollback on the actual backend.
             {
                 renderer::ProjectHistoryStore store;

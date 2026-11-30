@@ -16,6 +16,8 @@ class HlslFileWatcher final
 {
 public:
     explicit HlslFileWatcher(ProgramRequest request);
+    /// Starts from a validated build without recompiling the same initial source.
+    HlslFileWatcher(ProgramRequest request, const HlslBuildResult& initial);
     /// Returns only completed, current builds; failures carry diagnostics and may be retried.
     std::optional<HlslBuildResult> Poll();
 

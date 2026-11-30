@@ -14,6 +14,23 @@ HlslFileWatcher::HlslFileWatcher(ProgramRequest request) : request_(std::move(re
     paths_.push_back(request_.entry.source);
     Request(Capture());
 }
+HlslFileWatcher::HlslFileWatcher(ProgramRequest request, const HlslBuildResult& initial)
+    : request_(std::move(request))
+{
+    if (request_.entry.source.empty() || !request_.sourceSnapshot.empty() || !initial ||
+        initial.dependencies.empty() || !initial.InputsCurrent())
+        throw std::invalid_argument("HLSL watcher requires a current initial build");
+    request_.entry.source = std::filesystem::absolute(request_.entry.source);
+    if (std::filesystem::weakly_canonical(initial.dependencies.front().path) !=
+        std::filesystem::weakly_canonical(request_.entry.source))
+        throw std::invalid_argument("HLSL watcher initial build does not match the source");
+    for (const auto& dependency : initial.dependencies)
+        if (std::ranges::find(paths_, dependency.path) == paths_.end())
+            paths_.push_back(dependency.path);
+    requested_ = Capture();
+    if (!initial.InputsCurrent())
+        Request(requested_);
+}
 HlslFileWatcher::Snapshot HlslFileWatcher::Capture() const
 {
     Snapshot result;
