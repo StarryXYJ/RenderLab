@@ -1459,6 +1459,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     bool projectSceneAcceleration = false;
     bool projectSceneSurfaces = false;
     bool projectDeferredInputs = false;
+    bool projectRayShadowInputs = false;
+    bool projectReflectionInputs = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1474,6 +1476,10 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
         projectDeferredInputs =
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) != 0;
+        projectRayShadowInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) != 0;
+        projectReflectionInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) != 0;
         projectSceneAcceleration =
             projectSceneSurfaces ||
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
@@ -1487,7 +1493,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         self.memoryAlias = options.memoryAlias;
     }
     const bool pathTracing = options.pipeline == PipelineType::PathTracing;
-    const bool rayTracing = options.pipeline == PipelineType::RayTracing || pathTracing;
+    const bool rayTracing =
+        options.pipeline == PipelineType::RayTracing || pathTracing || projectRayShadowInputs;
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)
         throw std::invalid_argument("Shadow diagnostics require the ray tracing pipeline");
     if ((options.pathComponentDiagnostics || options.pathHdrDiagnostics ||
@@ -1572,7 +1579,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         return framePolicies.at(&material);
     };
     const bool reflections =
-        pathTracing || (rayTracing && options.reflections &&
+        pathTracing || ((options.pipeline == PipelineType::RayTracing || projectReflectionInputs) &&
+                        options.reflections &&
                         (options.view == SceneView::Final || options.view == SceneView::Hdr ||
                          options.view == SceneView::ReflectionRaw ||
                          options.view == SceneView::ReflectionHistory ||
@@ -1920,8 +1928,13 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             append(instance.mask);
             appendTemporal(instance.mask);
         }
+        const auto projectHistoryPrefix = options.projectPipeline.empty()
+                                              ? std::string{}
+                                              : "project/" + options.projectPipeline + "/";
         const auto viewId =
-            pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera;
+            projectHistoryPrefix +
+            (pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera);
+        temporalSignature += projectHistoryPrefix;
         auto& history = self.AcquireReflectionHistory(viewId, target->desc.width,
                                                       target->desc.height, pathTracing);
         reflectionHistory = &history;
@@ -2716,7 +2729,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     }
     if (pathTracing)
         self.pathTracingPipeline.Build(graph, frame);
-    else if (rayTracing)
+    else if (options.pipeline == PipelineType::RayTracing)
         self.rayTracingPipeline.Build(graph, frame);
     else if (options.pipeline == PipelineType::Deferred)
         self.deferredPipeline.Build(graph, frame);
@@ -3178,7 +3191,9 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         temporal.signature = std::move(temporalSignature);
         temporal.pathHdrNormalize = pathTracing && options.pathHdrNormalize;
         temporal.viewId =
-            pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera;
+            (options.projectPipeline.empty() ? std::string{}
+                                             : "project/" + options.projectPipeline + "/") +
+            (pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera);
         temporal.index = temporalOutput;
         temporal.initialized[temporalOutput] = true;
         temporal.viewProjection = self.snapshot.viewProjection;

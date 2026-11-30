@@ -152,7 +152,9 @@ struct ProjectModules::Impl
                         RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
                         RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
                         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES |
-                        RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS;
+                        RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                        RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+                        RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS;
                     if (source.requirements & ~knownRequirements)
                         throw std::invalid_argument("Unknown project pipeline requirement");
                     if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) &&
@@ -160,6 +162,16 @@ struct ProjectModules::Impl
                         source.base != RENDERLAB_PROJECT_DEFERRED &&
                         source.base != RENDERLAB_PROJECT_RAYTRACING)
                         throw std::invalid_argument("Deferred inputs are incompatible with this base");
+                    if ((source.requirements & (RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+                                                RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS)) &&
+                        source.base != RENDERLAB_PROJECT_EMPTY)
+                        throw std::invalid_argument("Ray stage inputs require the empty base");
+                    if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) &&
+                        !(source.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS))
+                        throw std::invalid_argument("Ray shadow inputs require deferred inputs");
+                    if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) &&
+                        !(source.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS))
+                        throw std::invalid_argument("Reflection inputs require ray shadow inputs");
                     ProjectPipeline pipeline{
                         Id(source.id), source.base, {}, source.build, source.user,
                         source.requirements};

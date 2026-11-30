@@ -8,6 +8,7 @@
 #include "renderer/project_ray_scene.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/project_shader_frame.hpp"
+#include "renderer/raytracing.hpp"
 #include "rendergraph/graph.hpp"
 #include "shader/dxc_compiler.hpp"
 #include "shader/hot_compute.hpp"
@@ -341,6 +342,36 @@ int32_t ComposedDeferredPipeline(void*, void* opaqueContext, char* error, uint32
         return 1;
     }
 }
+int32_t ComposedRayTracingPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        using namespace renderlab::renderer;
+        auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
+        auto pipeline =
+            CreatePipeline(PipelineType::Custom)
+                .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
+                .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
+                .AddFeature(std::make_shared<GBufferFeature>(), RenderStage::AfterOpaque)
+                .AddFeature(std::make_shared<RayQueryShadowFeature>(), RenderStage::AfterOpaque)
+                .AddFeature(std::make_shared<DeferredLightingFeature>(),
+                            RenderStage::BeforeTransparent)
+                .AddFeature(std::make_shared<RayReflectionFeature>(),
+                            RenderStage::BeforeTransparent)
+                .AddFeature(std::make_shared<TransparentFeature>("RayTracing.Reflections"),
+                            RenderStage::AfterTransparent)
+                .Create();
+        pipeline.Build(context.Graph(), context.Frame());
+        context.SetOutput("CameraColor");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.empty", RENDERLAB_PROJECT_EMPTY,
      EmptyPipeline, nullptr},
@@ -348,6 +379,10 @@ const rl_project_pipeline_builder_v1 builders[] = {
      ComposedForwardPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.composed-deferred", RENDERLAB_PROJECT_EMPTY,
      ComposedDeferredPipeline, nullptr, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS},
+    {sizeof(rl_project_pipeline_builder_v1), "example.composed-raytracing", RENDERLAB_PROJECT_EMPTY,
+     ComposedRayTracingPipeline, nullptr,
+     RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+         RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "example.history", RENDERLAB_PROJECT_EMPTY,
      HistoryPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.compute", RENDERLAB_PROJECT_DEFERRED,
@@ -355,7 +390,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.rayquery", RENDERLAB_PROJECT_RAYTRACING,
      RayQueryPipeline, nullptr,
      RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 6, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 7, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
