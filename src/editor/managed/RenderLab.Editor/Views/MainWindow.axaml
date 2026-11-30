@@ -11,6 +11,7 @@
                 <Menu Background="Transparent">
                     <MenuItem x:Name="FileMenu" Header="File">
                         <MenuItem Header="Open Project…" Click="OpenProject" />
+                        <MenuItem Header="Build and Reload Project" Click="BuildAndReloadProject" />
                         <MenuItem x:Name="RecentMenu" Header="Recent Projects" />
                         <Separator />
                         <MenuItem Header="Clear Recent Projects" Click="ClearRecentProjects" />

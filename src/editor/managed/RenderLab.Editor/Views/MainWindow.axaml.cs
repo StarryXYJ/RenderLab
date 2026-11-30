@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly LogViewModel? logModel;
     private CancellationTokenSource? projectSwitch;
     private TaskCompletionSource? firstFrame;
+    private string? expectedReloadPipelineId;
     private bool initialRecorded, projectReady;
     private readonly SmokeTest? smoke;
     private readonly ViewportBenchmark? benchmark;
@@ -194,6 +195,77 @@ public partial class MainWindow : Window
         if (path is not null) { await SwitchProject(path); }
     }
 
+    private async void BuildAndReloadProject(object? sender, RoutedEventArgs args)
+    {
+        if (projectSwitch is not null || closingWindow || projectSession is null ||
+            viewportService is null || options is null) { return; }
+        if (!projectReady || viewportService.DeviceSwitch.Busy)
+        { await ShowProjectError("Cannot reload project", "Wait for the project and graphics device to finish opening."); return; }
+        var project = options.Project;
+        var scene = viewportService.SceneId;
+        var device = viewportService.DeviceSwitch.Current;
+        var pipelineId = viewportService.AppliedPipelineId;
+        ProjectReloadPlan plan;
+        try { plan = ProjectReloadPlan.Load(project); }
+        catch (Exception error) { await ShowProjectError("Cannot reload project", error.Message); return; }
+        projectSwitch = new CancellationTokenSource();
+        var token = projectSwitch.Token;
+        FileMenu.IsEnabled = false;
+        SetProjectControlsEnabled(false);
+        string? staging = null;
+        var preserveStaging = false;
+        try
+        {
+            staging = Directory.CreateTempSubdirectory("renderlab-project-reload-").FullName;
+            logger?.LogInformation("Building project reload candidates in {Directory}", staging);
+            await ProjectReload.BuildAsync(plan, staging, token);
+            expectedReloadPipelineId = pipelineId;
+            var result = await ProjectReload.ActivateAsync(plan, staging, DetachProject,
+                cancellation => OpenProjectSession(project, device, cancellation, scene), token);
+            if (result.Error is not null)
+            {
+                logger?.LogWarning(result.Error, "Project reload failed; restored={Restored}", result.Restored);
+                if (result.RollbackError is not null)
+                {
+                    preserveStaging = true;
+                    logger?.LogError(result.RollbackError, "Project reload rollback failed; backups retained at {Directory}", staging);
+                }
+                if (!closingWindow && result.Error is not OperationCanceledException)
+                {
+                    var message = result.Error.Message;
+                    if (result.Restored) { message += "\n\nPrevious project reopened."; }
+                    if (result.RollbackError is not null)
+                    { message += $"\n\nRecovery failed: {result.RollbackError.Message}\nBackups retained at {staging}."; }
+                    await ShowProjectError("Cannot reload project", message);
+                }
+            }
+            else { logger?.LogInformation("Project reloaded after successful first frame"); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            logger?.LogWarning(error, "Project build or reload failed");
+            if (!closingWindow)
+            {
+                var message = error.Message;
+                if (message.Length > 2000) { message = "Project build failed. Last output:\n" + message[^2000..] + "\n\nSee Log for more output."; }
+                await ShowProjectError("Cannot build project", message);
+            }
+        }
+        finally
+        {
+            if (staging is not null && !preserveStaging)
+            {
+                try { Directory.Delete(staging, true); }
+                catch (Exception error) { logger?.LogWarning(error, "Cannot remove reload directory {Directory}", staging); }
+            }
+            firstFrame = null;
+            expectedReloadPipelineId = null;
+            projectSwitch.Dispose(); projectSwitch = null;
+            if (!closingWindow) { FileMenu.IsEnabled = true; SetProjectControlsEnabled(projectSession is not null); }
+        }
+    }
+
     private void ClearRecentProjects(object? sender, RoutedEventArgs args) { recent!.Clear(); RefreshRecent(); }
 
     private void RefreshRecent()
@@ -334,6 +406,13 @@ public partial class MainWindow : Window
             service.Configuration.Status is 2 or 3 &&
             stats.ConfigRevision == service.Configuration.AppliedId)
         {
+            if (firstFrame is not null && expectedReloadPipelineId is not null &&
+                (service.Configuration.Status == 3 || service.AppliedPipelineId != expectedReloadPipelineId))
+            {
+                firstFrame.TrySetException(new InvalidOperationException(
+                    "Reloaded project did not apply the previously selected pipeline: " + service.ConfigurationError));
+                return;
+            }
             if (!projectReady) { projectReady = true; service.RecordSuccessfulScene(); }
             firstFrame?.TrySetResult();
             if (!initialRecorded && options is { Smoke: false, Isolated: false, BenchmarkSeconds: 0, SoakSeconds: 0 })

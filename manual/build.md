@@ -588,6 +588,8 @@ dotnet run --project sample/Experiment/ExperimentSource/managed/ExperimentPipeli
 ./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/Experiment/Experiment.rlproject
 ```
 
+启动 Editor 后，在 File / Build and Reload Project 可构建并重载当前项目的 C++ 模块，不需关闭 Editor。示例依赖上面已配置的 `out/build/windows-release`、Visual Studio C++ 工具和内置 CMake；构建脚本先初始化开发者环境，将 DLL 写入临时候选目录。构建错误保留当前会话，加载或首帧失败时尝试恢复旧模块；详情和项目声明格式见 [项目模块](../docs/project-modules.md)。该操作会重建场景、清空 C++ 状态与历史，不构建 C# 设置程序集。构建命令来自项目清单，应只打开和构建可信项目。
+
 `example_project_all` 需要 .NET SDK 和 NuGet 锁定依赖；它构建原生模块和 C# DTO，将
 `experiment.dll` 与 `ExperimentSettings.dll` 分别放入项目的 `Library/Modules` 和 `Library/Managed`。
 Player 只需原生模块和导出的管线描述；Editor 还需要设置程序集。Library 不纳入

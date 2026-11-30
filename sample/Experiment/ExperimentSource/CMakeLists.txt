@@ -8,6 +8,12 @@ add_custom_target(example_project
         "${example_module_dir}/experiment.dll"
     DEPENDS example_project_render VERBATIM)
 
+# The editor sets RENDERLAB_RELOAD_DIR to an isolated candidate directory.
+add_custom_target(example_project_reload
+    COMMAND ${CMAKE_COMMAND} "-DRELOAD_MODULE=$<TARGET_FILE:example_project_render>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/build-reload.cmake"
+    DEPENDS example_project_render VERBATIM)
+
 # The native-only target remains available to Player-only builds.
 find_program(example_dotnet NAMES dotnet)
 if(example_dotnet)

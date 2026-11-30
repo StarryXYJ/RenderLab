@@ -54,6 +54,7 @@ public sealed class NativeViewportService : IDisposable
     internal nint Child { get; private set; }
     internal ViewportStats Stats { get; private set; }
     internal uint Pipeline { get; private set; } = 2;
+    internal string AppliedPipelineId => ProjectUserSettings.PipelineId(Configuration.Applied.Pipeline, pipelineIds);
     internal float Exposure { get; private set; }
     internal bool IsPaused { get; set; }
     internal List<CloseReport> CloseReports { get; } = [];

@@ -157,6 +157,8 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 
 `SceneRenderer` 的 `SceneRenderOptions.projectPipeline` 可指定已注册项目管线。旧式节点列表使用 Forward 基底，按节点声明顺序插入 Pass；构图表的基底与输出规则见上文。Graph 负责依赖、剔除和同步，顺序边不会保活无输出的 Pass。节点失败或管线不存在会报告错误；项目自定义设备能力声明尚未提供。
 
-`sample/Experiment/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。切换项目仍只是加载已有模块，未实现自动构建或模块热重载。
+`sample/Experiment/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。Editor 的 File / Build and Reload Project 可执行项目清单的 `reload` 声明，构建成功后重建当前项目会话；仅支持声明的原生模块，C# 设置程序集构建/重载不在此入口范围内。构建命令在项目根目录运行，获得环境变量 `RENDERLAB_RELOAD_DIR`，必须把候选模块写入该空目录，不得覆盖活动 DLL。声明包含 `version: 1`、可执行文件 `command`、逐项传参的 `arguments`，以及 `artifacts` 数组：每项 `candidate` 相对候选目录，`module` 必须是 `rendering.modules` 中声明的项目相对路径。项目构建脚本在点击入口时执行，只应对可信项目使用。
+
+编译完成并检查产物后，Editor 备份活动模块，关闭项目及视口以退休 GPU 工作，替换 DLL 并重开当前场景；此前所选管线成功提交首帧后视为成功。构建失败时活动会话继续运行；替换、加载或首帧失败时关闭候选、恢复旧 DLL 并尝试重开旧项目。回滚也失败时保留临时备份并在错误中报告位置。重载不保留项目 C++ 对象和时域历史；尚不支持自动迁移、同名原生依赖的独立换代或应用崩溃中断时的自动恢复。
 
 独立 DLL 的图执行测试在 `tests/project_render_fixture.cpp`；注册测试在 `tests/project_module_fixture.cpp`。构建 `renderlab_project_render_tests`、`renderlab_project_module_tests` 后，运行 `ctest -R "^(project_module.contracts|gpu\.(dx12|vulkan)\.project_render)$" --output-on-failure`。

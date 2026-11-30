@@ -12,6 +12,14 @@
     "pipelines": "Library/experiment-pipelines.json",
     "defaultPipeline": "example.managed-blue"
   },
+  "reload": {
+    "version": 1,
+    "command": "powershell.exe",
+    "arguments": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ExperimentSource/build-reload.ps1"],
+    "artifacts": [
+      { "candidate": "experiment.dll", "module": "Library/Modules/experiment.dll" }
+    ]
+  },
   "settings": {
     "version": 1,
     "assembly": "Library/Managed/ExperimentSettings.dll",
