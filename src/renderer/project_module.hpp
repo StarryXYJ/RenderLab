@@ -38,6 +38,8 @@ struct ProjectPipeline
     std::string id;
     uint32_t base = 0;
     std::vector<std::string> nodes;
+    rl_project_pipeline_build_fn build = nullptr;
+    void* user = nullptr;
 };
 /** @brief Validated module set. Callbacks remain valid while this owner is alive. */
 class ProjectModules final
@@ -52,8 +54,8 @@ public:
     const ProjectPipeline& Pipeline(const std::string& id) const;
     const std::map<std::string, ProjectPipeline>& Pipelines() const;
     /// Builds into the caller's graph; the caller must keep this owner through GPU retirement.
-    void Build(const std::string& id, rendergraph::Graph& graph, const RenderFrame& frame,
-               rhi::Runtime& runtime) const;
+    std::string Build(const std::string& id, rendergraph::Graph& graph, const RenderFrame& frame,
+                      rhi::Runtime& runtime) const;
 
 private:
     struct Impl;

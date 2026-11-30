@@ -1297,8 +1297,11 @@ void SceneRenderer::ValidateOptions(const SceneRenderOptions& options)
     if (!options.projectPipeline.empty())
     {
         if (options.pipeline != PipelineType::Forward || !impl_->projectModules)
-            throw std::invalid_argument("Project pipeline requires its modules and Forward base");
-        (void)impl_->projectModules->Pipeline(options.projectPipeline);
+            throw std::invalid_argument("Project pipeline requires its modules and Forward host mode");
+        const auto& projectPipeline = impl_->projectModules->Pipeline(options.projectPipeline);
+        if (projectPipeline.base == RENDERLAB_PROJECT_EMPTY && options.view != SceneView::Final &&
+            options.view != SceneView::Hdr)
+            throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
     }
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)
         throw std::invalid_argument("Shadow diagnostics require the ray tracing pipeline");
@@ -1391,11 +1394,16 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
 {
     const auto preparationStart = std::chrono::steady_clock::now();
     auto& self = *impl_;
+    bool emptyProjectPipeline = false;
     if (!options.projectPipeline.empty())
     {
         if (options.pipeline != PipelineType::Forward || !self.projectModules)
-            throw std::invalid_argument("Project pipeline requires its modules and Forward base");
-        (void)self.projectModules->Pipeline(options.projectPipeline);
+            throw std::invalid_argument("Project pipeline requires its modules and Forward host mode");
+        emptyProjectPipeline =
+            self.projectModules->Pipeline(options.projectPipeline).base == RENDERLAB_PROJECT_EMPTY;
+        if (emptyProjectPipeline && options.view != SceneView::Final &&
+            options.view != SceneView::Hdr)
+            throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
     }
     if (self.memoryAlias != options.memoryAlias)
     {
@@ -2624,14 +2632,16 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         self.rayTracingPipeline.Build(graph, frame);
     else if (deferred)
         self.deferredPipeline.Build(graph, frame);
-    else
+    else if (!emptyProjectPipeline)
         self.forwardPipeline.Build(graph, frame);
+    std::string projectOutput;
     if (!options.projectPipeline.empty())
     {
         graph.Retain(self.projectModules);
         try
         {
-            self.projectModules->Build(options.projectPipeline, graph, frame, self.runtime);
+            projectOutput =
+                self.projectModules->Build(options.projectPipeline, graph, frame, self.runtime);
         }
         catch (const ProjectPipelineError&)
         {
@@ -2664,6 +2674,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                          rhi::State::Sampled);
     }
     std::string displaySource = pathTracing ? "PathTracing.DisplayRadiance" : "CameraColor";
+    if (!projectOutput.empty())
+        displaySource = projectOutput;
     if (options.view == SceneView::ReflectionRaw)
         displaySource = "RayTracing.RawRadiance";
     else if (options.view == SceneView::ReflectionHistory)
@@ -2801,8 +2813,9 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         auto buffer = graph.ImportBuffer("Scene.Hdr.Readback", result.sceneHdr,
                                          {rhi::State::CopyDest, false});
         auto pass = graph.AddCopyPass("Scene.Hdr.Readback");
-        const auto source =
-            pass.ReadTexture(pathTracing ? "PathTracing.DisplayRadiance" : "CameraColor");
+        const auto source = pass.ReadTexture(!projectOutput.empty() ? projectOutput
+                                             : pathTracing          ? "PathTracing.DisplayRadiance"
+                                                                    : "CameraColor");
         buffer = pass.WriteBuffer(buffer);
         pass.Execute([buffer, source, pitch](rendergraph::CopyContext& context)
                      { context.CopyTexture(buffer, source, pitch, false); });

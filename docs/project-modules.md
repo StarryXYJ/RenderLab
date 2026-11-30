@@ -2,6 +2,21 @@
 
 模块注册入口为 `renderlab_project_module_v1`，定义见 `src/renderer/project_module.h`；返回的静态描述包含模块 ID、节点及管线。管线当前声明 Forward 基底和有序节点 ID，可引用同一加载集合中其他模块的节点。ID 限于 128 字节以内的小写 ASCII 字母、数字、`.`、`-`、`_`。注册器拒绝缺失入口、版本或构建配置不匹配、重复 ID、无效描述和缺失节点；一次加载集合失败不发布部分注册结果。
 
+模块可额外导出 `renderlab_project_pipeline_table_v1`，提供 C++ 构图回调与管线 ID。
+`RENDERLAB_PROJECT_EMPTY` 不构建内置 Forward 等渲染阶段，`RENDERLAB_PROJECT_FORWARD`
+先构建 Forward；旧的节点列表和描述格式继续有效。回调通过借用的
+`renderer::ProjectPipelineContext` 获取本帧 `Graph`、`RenderFrame` 和 `Runtime`，使用
+现有 Graph API 按名称创建或获取资源并声明读写，然后调用 `SetOutput` 指定最终纹理。
+输出必须存在、与视口尺寸相同且为 `RGBA32F`；缺失或不合格会拒绝该管线。宿主负责显示、
+输出导出和图提交，Graph 负责资源依赖与同步。构图 Context、Frame 和图句柄不能跨帧保留，
+延迟回调只能按值捕获所需数据；管线模块随图和 GPU 在途提交保活。
+
+空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
+`CameraDepth` 和显示资源，尚未开放通用的项目跨帧历史、节点实例参数或可组合的内置阶段；
+空基底目前仅支持 Final/HDR 视图。接口与模块继续要求同一构建的 C++ ABI；回调不得抛出
+异常，应以返回值和错误缓冲报告失败。`sample/m4/ExperimentSource/experiment.cpp` 的
+`example.empty` 示例使用空基底及项目设置，并可在 Editor 管线列表中选择。
+
 项目清单可选 `rendering`，缺失时保持原项目行为：
 
 ```json
@@ -55,8 +70,9 @@ schema，在清单顶层声明：
 `ProjectSettingValue` 包含布尔、32 位整数、双精度数和字符串，整数形式的浮点数可能表示为
 整数，节点应接受两种数值形式并自行验证版本、必填字段和算法范围。缺失默认文件时指针为
 空，节点决定自身默认值；每帧回调不得保留借用的 Frame，延迟回调应按值捕获所需数据。
-当前尚未接入配置 UI、保存及编辑器个人值向渲染节点传递；程序集重载、界面绑定持有期及运行时卸载尚未验证，实施状态见
-[阶段计划](../design/phaseplan.md)。
+Editor 已接入配置 UI 和个人值提交：编辑后显式 Apply，原生帧确认成功后保存个人值；
+Player 读取项目默认值，不读取 Editor 个人值。程序集热重载、自定义控件的卸载及剩余错误恢复
+仍在验收，实施状态见 [阶段计划](../design/phaseplan.md)。
 
 模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 3，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 

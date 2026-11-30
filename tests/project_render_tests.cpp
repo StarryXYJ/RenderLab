@@ -104,6 +104,33 @@ int main(int argc, char** argv)
                 Require(std::abs(pixel[0]) < 1e-5f && std::abs(pixel[1] - .25f) < 1e-5f &&
                             std::abs(pixel[2] - .75f) < 1e-5f,
                         "Project node did not change rendered HDR output");
+                settings.projectPipeline = "test.empty";
+                renderer.ValidateOptions(settings);
+                const auto emptyFrame =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(emptyFrame.completion);
+                Require(emptyFrame.sceneHdr && emptyFrame.graphSnapshot,
+                        "Missing empty project graph or HDR readback");
+                std::memcpy(pixel.data(), emptyFrame.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .5f) < 1e-5f && std::abs(pixel[1] - .25f) < 1e-5f &&
+                            std::abs(pixel[2] - .75f) < 1e-5f,
+                        "Empty pipeline did not supply its declared output");
+                Require(
+                    std::ranges::any_of(emptyFrame.graphSnapshot->passes, [](const auto& pass)
+                                        { return pass.name == "Project.EmptyClear" && pass.live; }),
+                    "Empty pipeline's output pass is not live");
+                Require(
+                    std::ranges::none_of(emptyFrame.graphSnapshot->passes, [](const auto& pass)
+                                         { return pass.name == "Forward.Opaque" && pass.live; }),
+                    "Empty pipeline unexpectedly built Forward");
+                settings.projectPipeline = "test.no-output";
+                Fails(
+                    [&]
+                    {
+                        renderer.Render(color, rhi::State::CopySource, nullptr, false, {},
+                                        settings);
+                    },
+                    "did not set an output");
                 settings.projectPipeline = "test.failure";
                 Fails(
                     [&]
@@ -174,7 +201,8 @@ int main(int argc, char** argv)
                     renderer::SceneRenderer described(*runtime, target, manifest, argv[4]);
                     Require(described.ProjectDefaultPipeline() == "test.blue" &&
                                 described.ProjectPipelines() ==
-                                    std::vector<std::string>{"test.blue", "test.failure"},
+                                    std::vector<std::string>{"test.blue", "test.empty",
+                                                             "test.failure", "test.no-output"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});

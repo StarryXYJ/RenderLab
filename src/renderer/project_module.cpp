@@ -1,4 +1,5 @@
 #include "renderer/project_module.hpp"
+#include "renderer/project_pipeline_context.hpp"
 #include "rendergraph/graph.hpp"
 
 #include <Windows.h>
@@ -127,6 +128,31 @@ struct ProjectModules::Impl
                 if (!pipelines.emplace(key, std::move(pipeline)).second)
                     throw std::invalid_argument("Duplicate project pipeline ID: " + key);
             }
+            const auto tableEntry = std::bit_cast<rl_project_pipeline_table_entry_v1>(
+                GetProcAddress(library->handle, "renderlab_project_pipeline_table_v1"));
+            if (tableEntry)
+            {
+                const auto* table = tableEntry();
+                if (!table || table->size != sizeof(*table) || table->count > 256 ||
+                    (table->count && !table->pipelines))
+                    throw std::invalid_argument("Invalid project pipeline table");
+                for (uint32_t i = 0; i < table->count; ++i)
+                {
+                    const auto& source = table->pipelines[i];
+                    if (source.size != sizeof(source) || !source.build ||
+                        (source.base != RENDERLAB_PROJECT_EMPTY &&
+                         source.base != RENDERLAB_PROJECT_FORWARD))
+                        throw std::invalid_argument("Invalid project pipeline builder");
+                    ProjectPipeline pipeline{
+                        Id(source.id), source.base, {}, source.build, source.user};
+                    if (pipeline.id.starts_with("renderlab."))
+                        throw std::invalid_argument(
+                            "Project pipeline ID uses reserved renderlab namespace");
+                    const auto key = pipeline.id;
+                    if (!pipelines.emplace(key, std::move(pipeline)).second)
+                        throw std::invalid_argument("Duplicate project pipeline ID: " + key);
+                }
+            }
             libraries.push_back(std::move(library));
         }
         if (description)
@@ -197,10 +223,30 @@ const std::map<std::string, ProjectPipeline>& ProjectModules::Pipelines() const
 {
     return impl_->pipelines;
 }
-void ProjectModules::Build(const std::string& id, rendergraph::Graph& graph,
-                           const RenderFrame& frame, rhi::Runtime& runtime) const
+std::string ProjectModules::Build(const std::string& id, rendergraph::Graph& graph,
+                                  const RenderFrame& frame, rhi::Runtime& runtime) const
 {
     const auto& pipeline = Pipeline(id);
+    if (pipeline.build)
+    {
+        ProjectPipelineContext context(graph, frame, runtime);
+        std::array<char, 1024> error{};
+        const auto status = pipeline.build(pipeline.user, &context, error.data(),
+                                           static_cast<uint32_t>(error.size()));
+        if (status != 0)
+        {
+            error.back() = '\0';
+            throw ProjectPipelineError("Project pipeline " + id + " failed: " + error.data());
+        }
+        if (context.Output().empty())
+            throw ProjectPipelineError("Project pipeline " + id + " did not set an output");
+        const auto output = graph.GetTextureDesc(graph.GetTexture(context.Output()));
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        if (output.width != camera.width || output.height != camera.height ||
+            output.format != rhi::Format::Rgba32Float)
+            throw ProjectPipelineError("Project pipeline output must be viewport-sized RGBA32F");
+        return context.Output();
+    }
     for (const auto& nodeId : pipeline.nodes)
     {
         const auto& node = Node(nodeId);
@@ -218,5 +264,6 @@ void ProjectModules::Build(const std::string& id, rendergraph::Graph& graph,
             for (uint32_t predecessor = 0; predecessor < first; ++predecessor)
                 graph.After(graph.GetPass(pass), graph.GetPass(predecessor));
     }
+    return {};
 }
 } // namespace renderlab::renderer

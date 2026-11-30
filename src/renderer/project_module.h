@@ -6,6 +6,7 @@
 #define RENDERLAB_PROJECT_MODULE_ABI 1u
 #define RENDERLAB_PROJECT_GRAPH_ABI 3u
 #define RENDERLAB_PROJECT_FORWARD 1u
+#define RENDERLAB_PROJECT_EMPTY 2u
 #if defined(_DLL)
 #define RENDERLAB_PROJECT_DYNAMIC_CRT 1u
 #else
@@ -62,6 +63,25 @@ extern "C"
 
     /* The returned descriptors and user data stay valid until the DLL is unloaded. */
     typedef const rl_project_module_v1* (*rl_project_module_entry_v1)(void);
+
+    /* Optional same-build C++ pipeline table; context is a borrowed ProjectPipelineContext. */
+    typedef int32_t (*rl_project_pipeline_build_fn)(void* user, void* context, char* error,
+                                                    uint32_t error_capacity);
+    typedef struct rl_project_pipeline_builder_v1
+    {
+        uint32_t size;
+        const char* id;
+        uint32_t base;
+        rl_project_pipeline_build_fn build;
+        void* user;
+    } rl_project_pipeline_builder_v1;
+    typedef struct rl_project_pipeline_table_v1
+    {
+        uint32_t size;
+        uint32_t count;
+        const rl_project_pipeline_builder_v1* pipelines;
+    } rl_project_pipeline_table_v1;
+    typedef const rl_project_pipeline_table_v1* (*rl_project_pipeline_table_entry_v1)(void);
 
 #if defined(__cplusplus)
 }

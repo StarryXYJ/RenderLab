@@ -1,5 +1,6 @@
 #include "renderer/frame.hpp"
 #include "renderer/project_module.h"
+#include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_settings.hpp"
 #include "rendergraph/graph.hpp"
 
@@ -63,9 +64,27 @@ const rl_project_module_v1 module = {sizeof(rl_project_module_v1),
                                      nodes,
                                      1,
                                      pipelines};
+int32_t EmptyPipeline(void* user, void* opaqueContext, char* error, uint32_t capacity)
+{
+    auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+    const auto status =
+        Blue(user, &context.Graph(), &context.Frame(), &context.Runtime(), error, capacity);
+    if (status == 0)
+        context.SetOutput("CameraColor");
+    return status;
+}
+const rl_project_pipeline_builder_v1 builders[] = {{sizeof(rl_project_pipeline_builder_v1),
+                                                    "example.empty", RENDERLAB_PROJECT_EMPTY,
+                                                    EmptyPipeline, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 1, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {
     return &module;
+}
+extern "C" __declspec(dllexport) const rl_project_pipeline_table_v1*
+renderlab_project_pipeline_table_v1()
+{
+    return &table;
 }

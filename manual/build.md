@@ -590,6 +590,10 @@ cmake --build --preset windows-release --target example_project renderlab_player
 
 `example_project` 将 `experiment.dll` 放入 `sample/m4/Library/Modules`，该目录不纳入版本管理；重复构建目标会补回删除的 DLL。示例节点清空 HDR CameraColor 为蓝色，便于确认管线生效；在 Render Settings 可切到内置管线查看原场景。Player 直接使用同一项目描述：
 
+该模块还注册 `example.empty`：在 Render Settings 的管线列表选择它，可验证不注入
+Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指定为最终输出；构图和
+输出契约见 [项目模块](../docs/project-modules.md)。
+
 ```powershell
 ./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/Experiment.rlproject
 ```
@@ -616,4 +620,5 @@ dotnet build sample/m4/ExperimentSource/settings/ExperimentSettings.csproj -c Re
 ```
 
 `sample/m4/ProjectSettings/experiment.json` 定义蓝色分量的项目默认值；改变后需重新打开项目。
-Editor 的项目设置界面及个人值传递尚在开发，当前两种宿主使用文件中的项目默认值。
+Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个人值。Player 使用文件中的
+项目默认值；程序集热重载及剩余错误恢复仍在验收。

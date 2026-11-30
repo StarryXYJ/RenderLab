@@ -1,4 +1,5 @@
 #include "renderer/project_module.h"
+#include "renderer/project_pipeline_context.hpp"
 #include "rendergraph/graph.hpp"
 
 #include <cstdio>
@@ -80,8 +81,45 @@ const rl_project_module_v1 module = {sizeof(rl_project_module_v1),
                                      nodes,
                                      2,
                                      pipelines};
+
+int32_t BuildEmpty(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        auto& graph = context.Graph();
+        const auto desc = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        graph.CreateTexture("Project.Output", desc);
+        auto pass = graph.AddRasterPass("Project.EmptyClear");
+        pass.ColorTarget("Project.Output", renderlab::rhi::LoadOp::Clear, {.5f, .25f, .75f, 1});
+        pass.Execute([](renderlab::rendergraph::RasterContext&) {});
+        context.SetOutput("Project.Output");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
+int32_t MissingOutput(void*, void*, char*, uint32_t)
+{
+    return 0;
+}
+const rl_project_pipeline_builder_v1 builders[] = {
+    {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
+     nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.no-output", RENDERLAB_PROJECT_EMPTY,
+     MissingOutput, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 2, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {
     return &module;
+}
+extern "C" __declspec(dllexport) const rl_project_pipeline_table_v1*
+renderlab_project_pipeline_table_v1()
+{
+    return &table;
 }

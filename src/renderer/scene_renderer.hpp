@@ -49,7 +49,7 @@ enum class GeometrySubmission
 struct SceneRenderOptions
 {
     PipelineType pipeline = PipelineType::Forward;
-    /// Optional project pipeline extending Forward.
+    /// Optional project pipeline; its registered base determines the rendering stages.
     std::string projectPipeline;
     /// Optional session override; null uses the project's default settings snapshot.
     std::shared_ptr<const ProjectSettings> projectSettings;
