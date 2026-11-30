@@ -595,7 +595,9 @@ Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指�
 输出契约见 [项目模块](../docs/project-modules.md)。`example.history` 展示项目纹理历史；
 首次及后续帧的颜色不同，缩放视口会按新尺寸重置历史。`example.compute` 使用 Deferred 基底，
 加载项目内 `ExperimentSource/shaders/experiment.hlsl`，读取 GBuffer 和项目参数；首次使用同步编译，
-修改 Shader 后重新打开项目或场景。升级到 Graph ABI 6 后须重新构建项目模块。
+修改 Shader 后重新打开项目或场景。`example.rayquery` 使用 Ray Tracing 基底和项目内
+`ray_query.hlsl`，红色表示场景遮挡、绿色表示未遮挡，背景为黑色。需要设备支持当前光追基底。
+升级到 Graph ABI 6 后须重新构建项目模块。
 
 ```powershell
 ./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/Experiment.rlproject

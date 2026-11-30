@@ -18,7 +18,11 @@
 延迟回调必须按值捕获所需数据。项目可按需链接 `renderlab_shader` 编译自己的 HLSL，
 `sample/m4/ExperimentSource/shaders/experiment.hlsl` 展示读取 Deferred 的
 `GBuffer.AlbedoMetallic` 和项目参数的 Compute 节点。示例首次使用时同步编译，修改 Shader
-后需重新打开场景或项目；尚无项目 Shader 自动热更新。
+后需重新打开场景或项目；尚无项目 Shader 自动热更新。`example.rayquery` 使用 Ray Tracing
+基底，从 `Frame().rayTracing` 获取场景加速结构、Graph 存储名称和参数范围，声明 AS、
+`CameraDepth`、`GBuffer.NormalRoughness` 的读取后执行项目 HLSL 中的 Ray Query。
+当前光追基底要求宿主现有的光追能力检查，GBuffer 与光追参数布局是同构建的内部契约，
+并不等同可独立组合的全部内置阶段；内置光追工作也可能产生额外开销。
 
 `context.State<T>(instanceId, factory)` 为管线及节点实例保存项目自有状态，如 Shader 和
 Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项会拒绝。状态归当前 Renderer

@@ -254,6 +254,12 @@ RenderLab 的数字控件绑定/卸载回归及托管测试 48/48，CI 正式 2.
   证据 `out/experiment-platform/e3-research-compute`。首次构建因测试浮点字面量警告失败，首次
   Player 双后端因常量缓冲区未按 256 字节对齐而拒绝，修复后通过。Shader 首次同步编译，改动需
   重开会话；尚未验证其他设备、自动热更新、通用场景资源或完整 ReSTIR GI。
+- [x] 课题光追资源首个切片：项目 Ray Query 节点声明场景 AS、深度、法线及帧参数，
+  项目内 HLSL 输出命中/未命中。RTX 5060 Release 双后端 Player 64² 三帧各显示 106 个
+  命中像素；实例掩码设为零的对照两后端均为零，验证错误和资源余额为零。Editor 双后端
+  短测正常退出、账本为零，证据 `out/experiment-platform/e3-research-compute/*/rayquery-*`。
+  首次像素脚本因本机无 PIL 失败，改用 BMP 标准库读取；仅验证一个场景和设备、有限分辨率，
+  光追基底仍可能执行其他内置工作，不代表完整 ReSTIR GI 或性能验收。
 - [ ] 逐步开放可复用内置阶段和场景资源；不预设完整 ReSTIR GI 已可实现。
 - [ ] Editor/Player、项目隔离与 DX12/Vulkan 实际输出验证通过后更新文档、按验证切片提交。
 

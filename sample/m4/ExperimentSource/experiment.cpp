@@ -160,6 +160,79 @@ int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capaci
         return 1;
     }
 }
+// A project-owned ray query using the host scene AS and GBuffer.
+int32_t RayQueryPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        auto& graph = context.Graph();
+        auto& runtime = context.Runtime();
+        const auto& inputs = context.Frame().rayTracing;
+        if (!inputs.scene || inputs.storage.empty() || inputs.parameters.buffer.empty())
+            throw std::invalid_argument(
+                "Example ray query requires scene acceleration and parameters");
+        const auto pipeline = context.State<renderlab::rhi::Pipeline>(
+            "experiment.rayquery",
+            [&]
+            {
+                renderlab::shader::DxcCompiler compiler;
+                renderlab::shader::ProgramRequest request;
+                request.entry = {renderlab::rhi::ShaderStage::Compute,
+                                 context.Project().root / "ExperimentSource/shaders/ray_query.hlsl",
+                                 "CSMain"};
+                request.target = context.ShaderTarget();
+                request.targetProfile = "cs_6_5";
+                if (request.target == renderlab::shader::Target::Spirv)
+                    request.defines["SPIRV"] = "1";
+                renderlab::rhi::PipelineDesc desc;
+                desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
+                                                    compiler.Compile(request), "CSMain");
+                desc.layout =
+                    runtime.CreateLayout({{0, renderlab::rhi::BindingKind::AccelerationStructure},
+                                          {1, renderlab::rhi::BindingKind::SampledTexture},
+                                          {2, renderlab::rhi::BindingKind::SampledTexture},
+                                          {3, renderlab::rhi::BindingKind::ConstantBuffer},
+                                          {4, renderlab::rhi::BindingKind::StorageTexture}});
+                return runtime.CreatePipeline(std::move(desc));
+            });
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        graph.CreateTexture(
+            "Example.RayQuery.Output",
+            {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false});
+        auto pass = graph.AddComputePass("Example.RayQuery");
+        const auto storage =
+            pass.ReadBuffer(inputs.storage, renderlab::rendergraph::Use::AccelerationStructureRead);
+        const auto depth = pass.ReadTexture("CameraDepth");
+        const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
+        const auto parameters =
+            pass.ReadBuffer(inputs.parameters.buffer, renderlab::rendergraph::Use::Uniform,
+                            inputs.parameters.range);
+        const auto output = pass.WriteTexture("Example.RayQuery.Output");
+        const auto scene = inputs.scene;
+        const auto parameterRange = inputs.parameters.range;
+        pass.Execute(
+            [=](renderlab::rendergraph::ComputeContext& command)
+            {
+                command.Bind(pipeline);
+                command.BindAccelerationStructure(0, scene, storage);
+                command.BindTexture(1, depth);
+                command.BindTexture(2, normal);
+                command.BindBuffer(3, parameters, inputs.parameters.range.offset,
+                                   inputs.parameters.range.size);
+                command.BindTexture(4, output);
+                command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
+            });
+        context.SetOutput("Example.RayQuery.Output");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 int32_t HistoryPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
@@ -189,8 +262,10 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.history", RENDERLAB_PROJECT_EMPTY,
      HistoryPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.compute", RENDERLAB_PROJECT_DEFERRED,
-     ComputePipeline, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 3, builders};
+     ComputePipeline, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "example.rayquery", RENDERLAB_PROJECT_RAYTRACING,
+     RayQueryPipeline, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 4, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
