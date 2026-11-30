@@ -84,9 +84,23 @@ Player 读取项目默认值，不读取 Editor 个人值。程序集热重载�
 `ProjectSettings` 的 `GetBool`、`GetInt`、`GetNumber` 和 `GetString` 以稳定 ID 读取：
 只有字段缺失时才使用调用方提供的默认值，类型错误会抛出异常；`GetNumber` 接受整数或
 有限浮点数。节点仍应检查项目 schema 版本及算法范围；若构图时拒绝值，现有项目管线错误
-路径会拒绝候选帧。上述接口目前为项目级字段，不提供节点实例自动绑定或场景覆盖；快照
-只能传递基础配置值，大数据和逐帧 GPU 数据应使用资源接口。来源不能在发布后继续修改
-已返回的快照或其可变别名。
+路径会拒绝候选帧。快照只能传递基础配置值，大数据和逐帧 GPU 数据应使用资源接口。
+来源不能在发布后继续修改已返回的快照或其可变别名。
+
+项目设置入口还可实现 `IProjectNodeSettingsDefinition`，为管线 ID、节点实例 ID 注册
+显示名和独立 DTO schema；同一 DTO 类型可以注册多次。Editor 在 Project settings 中为每个
+实例生成独立控件，Apply 时将项目与所有实例的值一起校验、提交并在帧确认后保存。版本化
+JSON 仍使用原来的 `version`/`values`，节点字段采用带长度和 schema 版本的稳定 ID；旧的
+项目级文件缺失节点字段时使用各 DTO 默认值。实例或字段被删除、版本变化后，尚无自动
+迁移：含旧字段的配置会被拒绝，个人文件保留并回退项目默认值。
+
+C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使用
+`NodeSettingsView(*snapshot, pipelineId, instanceId, schemaVersion)` 及类型安全读取方法
+获取对应实例字段。项目负责让 C# 注册的管线、实例、schema 版本和 C++ 读取使用相同 ID；
+目前不会自动发现 C++ 函数中的节点实例。相同实例 ID 的不同 schema 版本被拒绝，而不是
+静默使用默认值。Player 不运行 C# DTO，读取项目默认 JSON：新增节点时须同时更新或导出该
+文件。`sample/m4/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
+`example.empty` 管线中两个同类型实例的参数；场景覆盖和自动迁移仍未实现。
 
 模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 3，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 

@@ -158,6 +158,19 @@ int wmain(int argc, wchar_t** argv)
         const renderlab::renderer::ProjectSettingsSource& source = customSource;
         Require(source.Load()->GetInt("count", 0) == 5,
                 "An independent host source must supply a project snapshot");
+        const auto scoped = ParseProjectSettings(
+            R"({"version":1,"values":{"node.12.pipeline.one.4.near.v1.sample.count":24,"node.12.pipeline.one.3.far.v1.sample.count":48}})");
+        const renderlab::renderer::NodeSettingsView nearValues(*scoped, "pipeline.one", "near", 1);
+        const renderlab::renderer::NodeSettingsView farValues(*scoped, "pipeline.one", "far", 1);
+        Require(nearValues.GetInt("sample.count", 0) == 24 &&
+                    farValues.GetInt("sample.count", 0) == 48,
+                "Node instances must resolve independently");
+        Fails(
+            [&]
+            { renderlab::renderer::NodeSettingsView mismatch(*scoped, "pipeline.one", "near", 2); },
+            "schema version mismatch");
+        Fails([] { renderlab::renderer::NodeSettingId("BAD", "node", 1, "field"); },
+              "Invalid node");
         Fails([] { ParseProjectSettings(R"({"version":0,"values":{}})"); }, "version");
         Fails([] { ParseProjectSettings(R"({"version":1,"values":{"x":1,"x":2}})"); }, "Duplicate");
         const auto wide = ParseProjectSettings(R"({"version":1,"values":{"x":4294967295}})");

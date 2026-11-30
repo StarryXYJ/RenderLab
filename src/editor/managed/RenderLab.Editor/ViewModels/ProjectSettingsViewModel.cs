@@ -2,6 +2,7 @@ using AutoSettingUI.Core.Interfaces;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RenderLab.Editor.Services;
+using RenderLab.Project;
 
 namespace RenderLab.Editor.ViewModels;
 
@@ -11,6 +12,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
     private readonly ProjectSettingsSession session;
     private readonly NativeViewportService viewport;
     private readonly ProjectSettingsDescriptorProvider? provider;
+    private readonly Dictionary<string, ProjectSettingsDescriptorProvider> nodeProviders = new(StringComparer.Ordinal);
     private string? appliedJson, initialJson, pendingJson;
     private ulong seenSession, pendingId;
     private bool firstSession = true, pendingSave;
@@ -20,7 +22,20 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
     [ObservableProperty] private string error = "";
 
     public bool IsAvailable => session.Schema is not null;
-    public object[] Targets => session.Values is { } value ? [value] : [];
+    public object[] Targets => session.Values switch
+    {
+        ProjectSettingsValues bundle => [bundle.Project],
+        { } value => [value],
+        _ => []
+    };
+    public NodeSettingsViewModel[] NodeSettings => session.Schema is NodeSettingsSchema schema &&
+        session.Values is ProjectSettingsValues bundle
+        ? schema.Nodes.Select(node =>
+        {
+            var id = NodeSettingsSchema.Identity(node.PipelineId, node.InstanceId, node.Schema.Version);
+            return new NodeSettingsViewModel(node, bundle.Nodes[id], nodeProviders[id]);
+        }).ToArray()
+        : [];
     public ISettingDescriptorProvider? DescriptorProvider => provider;
     public IPropertyValueAccessor? PropertyAccessor => provider;
 
@@ -30,7 +45,16 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
         this.viewport = viewport;
         if (session.Schema is { } schema)
         {
-            provider = new ProjectSettingsDescriptorProvider(schema.SettingsType);
+            provider = new ProjectSettingsDescriptorProvider(schema is NodeSettingsSchema nodes
+                ? nodes.ProjectSchema.SettingsType : schema.SettingsType);
+            if (schema is NodeSettingsSchema nodeSchema)
+            {
+                foreach (var node in nodeSchema.Nodes)
+                {
+                    var id = NodeSettingsSchema.Identity(node.PipelineId, node.InstanceId, node.Schema.Version);
+                    nodeProviders.Add(id, new ProjectSettingsDescriptorProvider(node.Schema.SettingsType));
+                }
+            }
             appliedJson = session.DefaultsJson!;
             initialJson = schema.Serialize(session.Values!);
             Error = session.UserSettingsError ?? "";
@@ -51,7 +75,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
     private void Defaults()
     {
         if (!CanEdit || session.DefaultsJson is null) { return; }
-        try { session.ReplaceValues(session.DefaultsJson); OnPropertyChanged(nameof(Targets)); Error = ""; }
+        try { session.ReplaceValues(session.DefaultsJson); NotifyTargets(); Error = ""; }
         catch (Exception failure) { Error = failure.Message; }
     }
 
@@ -72,7 +96,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
             var values = session.Schema.Apply(session.Schema.CreateDefaults(), session.LoadPreset());
             Submit(session.Schema.Serialize(values), true);
             session.ReplaceValues(session.Schema.Serialize(values));
-            OnPropertyChanged(nameof(Targets));
+            NotifyTargets();
         }
         catch (Exception failure) { Error = failure.Message; }
     }
@@ -85,7 +109,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
             if (pendingId != 0 && appliedJson is not null)
             {
                 session.ReplaceValues(appliedJson);
-                OnPropertyChanged(nameof(Targets));
+                NotifyTargets();
             }
             seenSession = pendingId = 0;
             pendingJson = null;
@@ -134,7 +158,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
             if (appliedJson is not null)
             {
                 session.ReplaceValues(appliedJson);
-                OnPropertyChanged(nameof(Targets));
+                NotifyTargets();
             }
             CanEdit = true;
             Status = "Rejected";
@@ -159,5 +183,29 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
     {
         viewport.ConfigurationUpdated -= OnConfigurationUpdated;
         viewport.ProjectSettingsUpdated -= OnProjectSettingsUpdated;
+    }
+
+    private void NotifyTargets()
+    {
+        OnPropertyChanged(nameof(Targets));
+        OnPropertyChanged(nameof(NodeSettings));
+    }
+}
+
+/// <summary>UI projection of one node instance within the current project session.</summary>
+public sealed class NodeSettingsViewModel
+{
+    private readonly ProjectSettingsDescriptorProvider provider;
+    public string Title { get; }
+    public object[] Targets { get; }
+    public ISettingDescriptorProvider DescriptorProvider => provider;
+    public IPropertyValueAccessor PropertyAccessor => provider;
+
+    internal NodeSettingsViewModel(NodeSettingsRegistration registration, object value,
+        ProjectSettingsDescriptorProvider descriptorProvider)
+    {
+        Title = $"{registration.DisplayName} · {registration.PipelineId} / {registration.InstanceId}";
+        Targets = [value];
+        provider = descriptorProvider;
     }
 }

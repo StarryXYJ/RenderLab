@@ -44,7 +44,8 @@ class IndependentSettingsSource final : public renderer::ProjectSettingsSource
 public:
     std::shared_ptr<const renderer::ProjectSettings> Load() const override
     {
-        return renderer::ParseProjectSettings(R"({"version":1,"values":{"test.blue":0.5}})");
+        return renderer::ParseProjectSettings(
+            R"({"version":1,"values":{"test.blue":0.5,"node.10.test.empty.4.near.v1.value":0.1,"node.10.test.empty.3.far.v1.value":0.6}})");
     }
 };
 } // namespace
@@ -141,6 +142,14 @@ int main(int argc, char** argv)
                     std::ranges::none_of(emptyFrame.graphSnapshot->passes, [](const auto& pass)
                                          { return pass.name == "Forward.Opaque" && pass.live; }),
                     "Empty pipeline unexpectedly built Forward");
+                settings.projectSettings = customSource.Load();
+                const auto nodeFrame =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(nodeFrame.completion);
+                std::memcpy(pixel.data(), nodeFrame.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .1f) < 1e-5f && std::abs(pixel[2] - .6f) < 1e-5f,
+                        "Independent node settings did not reach the output");
+                settings.projectSettings.reset();
                 settings.projectPipeline = "test.no-output";
                 Fails(
                     [&]

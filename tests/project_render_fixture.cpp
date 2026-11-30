@@ -97,8 +97,17 @@ int32_t BuildEmpty(void*, void* opaqueContext, char* error, uint32_t capacity)
         auto& graph = context.Graph();
         const auto desc = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
         graph.CreateTexture("Project.Output", desc);
+        double nearValue = .5, farValue = .75;
+        if (const auto& settings = context.Frame().projectSettings)
+        {
+            nearValue = renderlab::renderer::NodeSettingsView(*settings, "test.empty", "near", 1)
+                            .GetNumber("value", nearValue);
+            farValue = renderlab::renderer::NodeSettingsView(*settings, "test.empty", "far", 1)
+                           .GetNumber("value", farValue);
+        }
         auto pass = graph.AddRasterPass("Project.EmptyClear");
-        pass.ColorTarget("Project.Output", renderlab::rhi::LoadOp::Clear, {.5f, .25f, .75f, 1});
+        pass.ColorTarget("Project.Output", renderlab::rhi::LoadOp::Clear,
+                         {static_cast<float>(nearValue), .25f, static_cast<float>(farValue), 1});
         pass.Execute([](renderlab::rendergraph::RasterContext&) {});
         context.SetOutput("Project.Output");
         return 0;

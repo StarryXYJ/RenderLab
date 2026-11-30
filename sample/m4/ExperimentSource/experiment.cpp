@@ -55,14 +55,40 @@ const rl_project_module_v1 module = {sizeof(rl_project_module_v1),
                                      nodes,
                                      1,
                                      pipelines};
-int32_t EmptyPipeline(void* user, void* opaqueContext, char* error, uint32_t capacity)
+int32_t EmptyPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
-    auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
-    const auto status =
-        Blue(user, &context.Graph(), &context.Frame(), &context.Runtime(), error, capacity);
-    if (status == 0)
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        const auto& settings = context.Frame().projectSettings;
+        double blue = .75, nearScale = 1, farScale = 1;
+        if (settings)
+        {
+            if (settings->version != 1)
+                throw std::invalid_argument("Unsupported example settings version");
+            blue = settings->GetNumber("example.blue", blue);
+            nearScale = renderlab::renderer::NodeSettingsView(*settings, "example.empty", "near", 1)
+                            .GetNumber("scale", nearScale);
+            farScale = renderlab::renderer::NodeSettingsView(*settings, "example.empty", "far", 1)
+                           .GetNumber("scale", farScale);
+            if (blue < 0 || blue > 4 || nearScale < 0 || nearScale > 2 || farScale < 0 ||
+                farScale > 2)
+                throw std::invalid_argument("Example settings outside range");
+        }
+        auto pass = context.Graph().AddRasterPass("Example.EmptyClear");
+        pass.ColorTarget(
+            "CameraColor", renderlab::rhi::LoadOp::Clear,
+            {0, static_cast<float>(nearScale * .25), static_cast<float>(blue * farScale), 1});
+        pass.Execute([](renderlab::rendergraph::RasterContext&) {});
         context.SetOutput("CameraColor");
-    return status;
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
 }
 const rl_project_pipeline_builder_v1 builders[] = {{sizeof(rl_project_pipeline_builder_v1),
                                                     "example.empty", RENDERLAB_PROJECT_EMPTY,

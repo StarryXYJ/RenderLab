@@ -2,11 +2,42 @@ using System.Text.Json;
 using NUnit.Framework;
 using RenderLab.Editor.Configuration;
 using RenderLab.Editor.Services;
+using RenderLab.Project;
 
 namespace RenderLab.Editor.Tests;
 
 public class ProjectSettingsSessionTests
 {
+    [Test]
+    public void RegisteredNodeValuesRestoreIndependentlyWithoutChangingOtherProjects()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "renderlab-node-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var first = CreateProject(root, "first", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 4,
+                "RenderLab.Project.Fixture.NodeFixtureDefinition");
+            var second = CreateProject(root, "second", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 6,
+                "RenderLab.Project.Fixture.NodeFixtureDefinition");
+            var options = Options(first);
+            var near = NodeSettingsSchema.Identity("test.pipeline", "near", 1);
+            var far = NodeSettingsSchema.Identity("test.pipeline", "far", 1);
+            using (var session = new ProjectSettingsSession(options))
+            {
+                var values = session.Schema!.Apply(session.Values!,
+                    $"{{\"version\":1,\"values\":{{\"{near}fixture.count\":7,\"{far}fixture.count\":8}}}}");
+                session.SaveApplied(session.Schema.Serialize(values));
+            }
+            using var restored = new ProjectSettingsSession(options);
+            using var isolated = new ProjectSettingsSession(Options(second));
+            var json = restored.Schema!.Serialize(restored.Values!);
+            Assert.That(json, Does.Contain($"\"{near}fixture.count\": 7"));
+            Assert.That(json, Does.Contain($"\"{far}fixture.count\": 8"));
+            Assert.That(isolated.Schema!.Serialize(isolated.Values!), Does.Contain($"\"{near}fixture.count\": 3"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Test]
     public void EachProjectLoadsItsOwnDefaultsAndUserSettings()
     {
@@ -75,7 +106,8 @@ public class ProjectSettingsSessionTests
     private static EditorOptions Options(string project) => new("dx12", project, "shaders", "output",
         false, false, true, 1, 0, 0);
 
-    private static string CreateProject(string root, string name, string id, int count)
+    private static string CreateProject(string root, string name, string id, int count,
+        string entry = "RenderLab.Project.Fixture.FixtureDefinition")
     {
         var directory = Path.Combine(root, name);
         Directory.CreateDirectory(directory);
@@ -86,7 +118,7 @@ public class ProjectSettingsSessionTests
         File.WriteAllText(project, JsonSerializer.Serialize(new
         {
             id,
-            settings = new { version = 1, assembly = "fixture.dll", entry = "RenderLab.Project.Fixture.FixtureDefinition", defaults = "defaults.json" }
+            settings = new { version = 1, assembly = "fixture.dll", entry, defaults = "defaults.json" }
         }));
         return project;
     }

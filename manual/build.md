@@ -621,4 +621,6 @@ dotnet build sample/m4/ExperimentSource/settings/ExperimentSettings.csproj -c Re
 
 `sample/m4/ProjectSettings/experiment.json` 定义蓝色分量的项目默认值；改变后需重新打开项目。
 Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个人值。Player 使用文件中的
-项目默认值；程序集热重载及剩余错误恢复仍在验收。
+项目默认值。该示例的 `example.empty` 管线额外注册 Near/Far 两组相同类型的节点参数；
+修改后选择 Apply，Player 的对应默认值位于 `ProjectSettings/experiment.json`。程序集热重载
+及剩余错误恢复仍在验收。

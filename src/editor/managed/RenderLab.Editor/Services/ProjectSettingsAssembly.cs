@@ -33,6 +33,10 @@ internal sealed class ProjectSettingsAssembly : IDisposable
             if (!schema.SettingsType.IsInstanceOfType(settings))
             { throw new InvalidDataException("Project settings schema returned an invalid DTO."); }
             schema.Serialize(settings);
+            if (definition is IProjectNodeSettingsDefinition nodeDefinition)
+            {
+                schema = new NodeSettingsSchema(schema, nodeDefinition.CreateNodeSettings());
+            }
             return new ProjectSettingsAssembly(context, schema);
         }
         catch

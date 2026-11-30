@@ -54,6 +54,25 @@
                                 </Style>
                             </auto:AvaloniaAutoSettingPanel.Styles>
                         </auto:AvaloniaAutoSettingPanel>
+                        <ItemsControl ItemsSource="{Binding ProjectSettings.NodeSettings}"
+                                      IsEnabled="{Binding ProjectSettings.CanEdit}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NodeSettingsViewModel">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Classes="muted" Text="{Binding Title}" TextWrapping="Wrap" />
+                                        <auto:AvaloniaAutoSettingPanel PropertyAccessor="{Binding PropertyAccessor}"
+                                            DescriptorProvider="{Binding DescriptorProvider}" Targets="{Binding Targets}"
+                                            ShowNavigation="False">
+                                            <auto:AvaloniaAutoSettingPanel.Styles>
+                                                <Style Selector="TextBlock.main-header">
+                                                    <Setter Property="IsVisible" Value="False" />
+                                                </Style>
+                                            </auto:AvaloniaAutoSettingPanel.Styles>
+                                        </auto:AvaloniaAutoSettingPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock Classes="muted" Text="{Binding ProjectSettings.Status}" TextWrapping="Wrap" />
                         <TextBlock Classes="error" Text="{Binding ProjectSettings.Error}" TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding ProjectSettings.CanEdit}">

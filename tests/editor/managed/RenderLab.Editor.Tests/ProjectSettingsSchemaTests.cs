@@ -23,6 +23,42 @@ public sealed class TestProjectSettings : IProjectSettingsValidator
 public class ProjectSettingsSchemaTests
 {
     [Test]
+    public void NodeInstancesKeepIndependentValuesAndLegacyDefaults()
+    {
+        var projectSchema = new SettingsSchema<TestProjectSettings>(1);
+        var schema = new NodeSettingsSchema(projectSchema,
+        [
+            new("pipeline.one", "near", "Near", new SettingsSchema<TestProjectSettings>(1)),
+            new("pipeline.one", "far", "Far", new SettingsSchema<TestProjectSettings>(1))
+        ]);
+        var initial = (ProjectSettingsValues)schema.CreateDefaults();
+        var near = NodeSettingsSchema.Identity("pipeline.one", "near", 1);
+        var far = NodeSettingsSchema.Identity("pipeline.one", "far", 1);
+        Assert.That(NodeSettingsSchema.Identity("pipeline.one", "near", 1),
+            Is.Not.EqualTo(NodeSettingsSchema.Identity("pipeline", "one.near", 1)));
+        var old = (ProjectSettingsValues)schema.Apply(initial, "{\"version\":1,\"values\":{\"sample.count\":32}}");
+        Assert.That(((TestProjectSettings)old.Project).Samples, Is.EqualTo(32));
+        Assert.That(((TestProjectSettings)old.Nodes[near]).Samples, Is.EqualTo(16));
+        var edited = (ProjectSettingsValues)schema.Apply(old,
+            $"{{\"version\":1,\"values\":{{\"{near}sample.count\":24,\"{far}sample.count\":48}}}}");
+        var restored = (ProjectSettingsValues)schema.Apply(schema.CreateDefaults(), schema.Serialize(edited));
+        Assert.That(((TestProjectSettings)restored.Nodes[near]).Samples, Is.EqualTo(24));
+        Assert.That(((TestProjectSettings)restored.Nodes[far]).Samples, Is.EqualTo(48));
+        Assert.That(((TestProjectSettings)old.Nodes[near]).Samples, Is.EqualTo(16));
+        Assert.Throws<InvalidDataException>(() => schema.Apply(edited,
+            $"{{\"version\":1,\"values\":{{\"{near}sample.count\":129}}}}"));
+        Assert.That(((TestProjectSettings)edited.Nodes[near]).Samples, Is.EqualTo(24));
+        Assert.Throws<InvalidDataException>(() => new NodeSettingsSchema(projectSchema,
+            [new("pipeline.one", "near", "Near", projectSchema), new("pipeline.one", "near", "Again", projectSchema)]));
+        var changedSchema = new NodeSettingsSchema(projectSchema,
+        [
+            new("pipeline.one", "near", "Near", new SettingsSchema<TestProjectSettings>(2)),
+            new("pipeline.one", "far", "Far", new SettingsSchema<TestProjectSettings>(1))
+        ]);
+        Assert.Throws<InvalidDataException>(() => changedSchema.Apply(changedSchema.CreateDefaults(), schema.Serialize(edited)));
+    }
+
+    [Test]
     public void DefaultsAndOverridesAreLayeredWithoutMutatingEarlierValues()
     {
         var schema = new SettingsSchema<TestProjectSettings>(3);

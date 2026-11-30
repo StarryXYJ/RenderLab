@@ -16,3 +16,13 @@ public sealed class FixtureDefinition : IProjectSettingsDefinition
 {
     public IProjectSettingsSchema CreateSchema() => new SettingsSchema<FixtureSettings>(1);
 }
+
+public sealed class NodeFixtureDefinition : IProjectSettingsDefinition, IProjectNodeSettingsDefinition
+{
+    public IProjectSettingsSchema CreateSchema() => new SettingsSchema<FixtureSettings>(1);
+    public IEnumerable<NodeSettingsRegistration> CreateNodeSettings() =>
+    [
+        new("test.pipeline", "near", "Near", new SettingsSchema<FixtureSettings>(1)),
+        new("test.pipeline", "far", "Far", new SettingsSchema<FixtureSettings>(1))
+    ];
+}
