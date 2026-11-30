@@ -776,6 +776,13 @@ RWTexture2D<float4> Output : register(u0);
                                                                 nullptr, false, {}, settings);
                     runtime->Wait(changedSurface.completion);
                     firstMetal->mesh->materials = originalMaterials;
+                    firstMetal->transform.position.x += .1f;
+                    settings.projectSettings = renderer::ParseProjectSettings(
+                        R"({"version":1,"values":{"test.surface-revision":3}})");
+                    const auto movedSurface = renderer.Render(color, rhi::State::CopySource,
+                                                              nullptr, false, {}, settings);
+                    runtime->Wait(movedSurface.completion);
+                    firstMetal->transform.position.x -= .1f;
                     settings.projectSettings.reset();
                     renderer.SelectPipeline("test.raytracing", settings);
                     renderer.ValidateOptions(settings);

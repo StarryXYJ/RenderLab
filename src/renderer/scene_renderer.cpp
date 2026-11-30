@@ -1837,6 +1837,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         preparedAcceleration = self.accelerationScene.Build(graph, std::move(rayInstances));
         frame.rayTracing.scene = preparedAcceleration->topLevel;
         frame.rayTracing.storage = "RayTracing.SceneAS";
+        frame.rayTracing.accelerationRevision = preparedAcceleration->revision;
     }
     if (rayTracing)
     {

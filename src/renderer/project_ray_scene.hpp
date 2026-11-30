@@ -30,6 +30,13 @@ public:
         return inputs_.storage;
     }
 
+    /// Changes when the prepared TLAS is replaced, including transform and mask changes.
+    uint64_t AccelerationRevision() const
+    {
+        RequireAcceleration();
+        return inputs_.accelerationRevision;
+    }
+
     /// Present only when the selected host pipeline prepared ray surface data.
     bool HasSurfaces() const
     {

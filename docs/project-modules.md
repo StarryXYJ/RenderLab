@@ -44,6 +44,9 @@ Graph 中以 `AccelerationStructureRead` 声明对应存储的读取，并按值
 未准备表面时访问会抛出 `logic_error`。这些值只反映 Renderer 已准备的数据，不承诺
 检测尚未重新加载的外部文件，也不包含相机、对象变换、光照或环境；项目仍须为这些
 输入建立历史失效条件。版本值不可在不同 Renderer 会话间比较。
+`AccelerationRevision()` 标识本帧准备的 TLAS 版本；实例变换、实例 mask、成员关系或
+底层 BLAS 更换导致 TLAS 重建时会改变。复用已提交 TLAS 时保持不变；失败帧不发布新
+TLAS，后续重试的版本可以跳号。它不包含材质着色、相机或光照，仍须结合其他条件使用。
 
 项目 C++ 管线描述的 `requirements` 可按位声明
 `RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE`、`RENDERLAB_PROJECT_REQUIRE_RAY_QUERY`
@@ -215,7 +218,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 16，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 17，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 
