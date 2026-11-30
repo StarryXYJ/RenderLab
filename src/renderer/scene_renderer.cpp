@@ -16,6 +16,7 @@
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
 #include "renderer/project_settings.hpp"
+#include "renderer/project_shader_frame.hpp"
 #include "renderer/shadow.hpp"
 #include "rendergraph/graph.hpp"
 #include "rendergraph/pool.hpp"
@@ -88,6 +89,7 @@ struct SceneRenderer::Impl
 {
     std::shared_ptr<const ProjectModules> projectModules;
     ProjectPipelineState projectState;
+    ProjectShaderRegistry projectShaders;
     std::shared_ptr<const ProjectSettings> defaultProjectSettings;
     ProjectHistoryStore projectHistory;
     rhi::Runtime& runtime;
@@ -1411,9 +1413,39 @@ RaySceneStatistics SceneRenderer::RayStatistics() const
         result.historyBytes += history.Bytes();
     return result;
 }
+bool SceneRenderer::PollProjectShaders(std::string_view pipeline)
+{
+    return impl_->projectShaders.Poll(pipeline);
+}
+std::vector<std::string> SceneRenderer::TakeProjectShaderDiagnostics()
+{
+    return impl_->projectShaders.TakeDiagnostics();
+}
 SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::State initial,
                                     rhi::Swapchain* swapchain, bool readback,
                                     const std::filesystem::path& dump, SceneRenderOptions options)
+{
+    const auto before = impl_->runtime.LastSubmitted();
+    ProjectShaderFrame frame(impl_->projectShaders, options.projectPipeline);
+    try
+    {
+        return RenderAttempt(target, initial, swapchain, readback, dump, options, frame);
+    }
+    catch (const ProjectPipelineError& failure)
+    {
+        if (!frame.HasCandidates() || impl_->runtime.Poisoned() ||
+            impl_->runtime.LastSubmitted() != before)
+            throw;
+        frame.Reject(failure.what());
+        ProjectShaderFrame fallback(impl_->projectShaders, options.projectPipeline);
+        return RenderAttempt(target, initial, swapchain, readback, dump, options, fallback);
+    }
+}
+SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target, rhi::State initial,
+                                           rhi::Swapchain* swapchain, bool readback,
+                                           const std::filesystem::path& dump,
+                                           SceneRenderOptions options,
+                                           ProjectShaderFrame& shaderFrame)
 {
     const auto preparationStart = std::chrono::steady_clock::now();
     auto& self = *impl_;
@@ -1660,6 +1692,7 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                                         rhi::Format::Rgba32Float, false, true});
     auto cameraDepthFormat = rhi::Format::D32;
     RenderFrame frame;
+    frame.projectShaders = &shaderFrame;
     frame.projectSettings =
         options.projectSettings ? options.projectSettings : self.defaultProjectSettings;
     const auto scan = [&](const std::vector<scene::Instance>& instances, shader::PassRole role,
@@ -3053,6 +3086,15 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                                        std::string(failure.what()));
         throw;
     }
+    try
+    {
+        shaderFrame.Validate();
+    }
+    catch (const std::exception& failure)
+    {
+        throw ProjectPipelineError("Project shader candidate rejected: " +
+                                   std::string(failure.what()));
+    }
     const auto beforeSubmit = self.runtime.LastSubmitted();
     auto submitted = [&]
     {
@@ -3069,6 +3111,7 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             throw;
         }
     }();
+    shaderFrame.Commit();
     if (projectHistoryFrame)
         projectHistoryFrame->Commit(submitted.completion);
     if (indexed)

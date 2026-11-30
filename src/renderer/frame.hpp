@@ -11,6 +11,7 @@
 namespace renderlab::renderer
 {
 struct ProjectSettings;
+class ProjectShaderFrame;
 struct TextureBinding
 {
     uint32_t slot;
@@ -66,6 +67,8 @@ struct RenderFrame
 {
     /// Project values are immutable for the frame; graph callbacks must retain what they use.
     std::shared_ptr<const ProjectSettings> projectSettings;
+    /// Borrowed frame transaction for project shader generations; never retain across frames.
+    ProjectShaderFrame* projectShaders = nullptr;
     struct RayTracingInputs
     {
         std::shared_ptr<rhi::AccelerationStructure> scene;

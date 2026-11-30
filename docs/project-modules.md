@@ -19,8 +19,7 @@
 `sample/m4/ExperimentSource/shaders/experiment.hlsl` 展示读取 Deferred 的
 `GBuffer.AlbedoMetallic`、项目参数和跨帧纹理历史的 Compute 节点；后续帧增加可见的红色
 时序信号，以便观察历史复用。示例 revision 包含参数、视图矩阵和实例身份/变换，不能
-检测材质或几何文件原地变化，项目必须自行决定所有语义失效条件。示例首次使用时同步编译，修改 Shader
-后需重新打开场景或项目；尚无项目 Shader 自动热更新。`example.rayquery` 使用 Ray Tracing
+检测材质或几何文件原地变化，项目必须自行决定所有语义失效条件。示例首次使用时同步编译，之后由 `HotComputePipeline` 跟踪 HLSL 入口和 include，在后台编译候选；布局兼容且项目图成功提交后切换，失败保留旧程序。Editor 对当前项目管线轮询并在候选就绪时请求新帧，错误写入日志；暂停时等待恢复或单步。Player 在示例构图时轮询。此能力目前仅覆盖接入该接口的 Compute Shader，布局变更须重建项目管线。`example.rayquery` 使用 Ray Tracing
 基底，从 `Frame().rayTracing` 获取场景加速结构、Graph 存储名称和参数范围，声明 AS、
 `CameraDepth`、`GBuffer.NormalRoughness` 的读取后执行项目 HLSL 中的 Ray Query。
 当前光追基底要求宿主现有的光追能力检查，GBuffer 与光追参数布局是同构建的内部契约，
@@ -152,7 +151,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 6，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 7，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 

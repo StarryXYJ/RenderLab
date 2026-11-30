@@ -740,6 +740,7 @@ struct Session
                     auto period =
                         std::chrono::nanoseconds(targetFps ? 1'000'000'000 / targetFps : 0);
                     auto deadline = previous;
+                    auto nextShaderPoll = previous;
                     auto dimensionsChanged = previous;
                     uint32_t pendingWidth = 0, pendingHeight = 0;
                     uint64_t painted = 0;
@@ -751,9 +752,10 @@ struct Session
                     uint64_t activeProjectSettingsId = 0, lastAppliedProjectSettingsId = 0;
                     while (true)
                     {
-                        const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                   deadline - Clock::now())
-                                                   .count();
+                        const auto remaining =
+                            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::min(deadline, nextShaderPoll) - Clock::now())
+                                .count();
                         if (remaining > 0)
                         {
                             LARGE_INTEGER due{};
@@ -889,6 +891,16 @@ struct Session
                             dirty = true;
                         }
                         const auto now = Clock::now();
+                        if (now >= nextShaderPoll)
+                        {
+                            nextShaderPoll = now + std::chrono::milliseconds(250);
+                            if (!render.options.projectPipeline.empty() &&
+                                render.scene->PollProjectShaders(render.options.projectPipeline))
+                                dirty = true;
+                            for (const auto& diagnostic :
+                                 render.scene->TakeProjectShaderDiagnostics())
+                                logger.Write(LogLevel::Warning, diagnostic);
+                        }
                         if (painted != snapshot.paints)
                         {
                             painted = snapshot.paints;

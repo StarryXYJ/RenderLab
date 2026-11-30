@@ -316,6 +316,65 @@ int main(int argc, char** argv)
                 Require(std::abs(pixel[0]) < 1e-5f && std::abs(pixel[1] - .25f) < 1e-5f &&
                             std::abs(pixel[2] - .75f) < 1e-5f,
                         "Project node did not change rendered HDR output");
+                const auto hotSource = root / "hot-frame.hlsl";
+                const auto hotInclude = root / "hot-frame.hlsli";
+                const auto writeHot = [](const auto& path, std::string_view value)
+                {
+                    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+                    out << value;
+                    if (!out)
+                        throw std::runtime_error("Cannot write project hot shader");
+                };
+                writeHot(hotSource, R"(#include "hot-frame.hlsli"
+#ifdef SPIRV
+[[vk::image_format("rgba32f")]]
+#endif
+RWTexture2D<float4> Output : register(u0);
+[numthreads(1,1,1)] void CSMain(uint3 id : SV_DispatchThreadID) { Output[id.xy] = Color(); }
+)");
+                writeHot(hotInclude, "float4 Color() { return float4(0.2,0,0,1); }\n");
+                renderer.SelectPipeline("test.hot", settings);
+                const auto checkHot = [&](float value)
+                {
+                    const auto result = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                        false, {}, settings);
+                    runtime->Wait(result.completion);
+                    std::memcpy(pixel.data(), result.sceneHdr->Map().data(), sizeof(pixel));
+                    Require(std::abs(pixel[0] - value) < 1e-5f,
+                            "Project shader frame output mismatch");
+                };
+                const auto waitHot = [&](bool candidate)
+                {
+                    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+                    while (std::chrono::steady_clock::now() < until)
+                    {
+                        const bool pending = renderer.PollProjectShaders("test.hot");
+                        const auto errors = renderer.TakeProjectShaderDiagnostics();
+                        if ((candidate && pending) || (!candidate && !errors.empty()))
+                            return;
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    }
+                    throw std::runtime_error("Project shader update timed out");
+                };
+                checkHot(.2f);
+                writeHot(hotInclude, "float4 Color() { return float4(0.7,0,0,1); }\n");
+                waitHot(true);
+                checkHot(.7f);
+                writeHot(hotInclude, "invalid HLSL\n");
+                waitHot(false);
+                checkHot(.7f);
+                writeHot(hotInclude, "float4 Color() { return float4(0.4,0,0,1); }\n");
+                waitHot(true);
+                settings.projectSettings = renderer::ParseProjectSettings(
+                    R"({"version":1,"values":{"test.reject-candidate":true}})");
+                checkHot(.7f);
+                Require(!renderer.TakeProjectShaderDiagnostics().empty(),
+                        "Candidate failure was not reported");
+                settings.projectSettings.reset();
+                writeHot(hotInclude, "float4 Color() { return float4(0.5,0,0,1); }\n");
+                waitHot(true);
+                checkHot(.5f);
+                renderer.SelectPipeline("test.blue", settings);
                 const IndependentSettingsSource customSource;
                 settings.projectSettings = customSource.Load();
                 const auto customFrame =
@@ -553,7 +612,7 @@ int main(int argc, char** argv)
                                     std::vector<std::string>{
                                         "test.blue", "test.deferred", "test.empty", "test.failure",
                                         "test.history", "test.history-other",
-                                        "test.history-unpublished", "test.no-output",
+                                        "test.history-unpublished", "test.hot", "test.no-output",
                                         "test.pathtracing", "test.raytracing", "test.state",
                                         "test.state-other"},
                             "Renderer did not load the project rendering descriptor");

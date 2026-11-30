@@ -3,6 +3,7 @@
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_settings.hpp"
+#include "renderer/project_shader_frame.hpp"
 #include "rendergraph/graph.hpp"
 
 #include <cstdio>
@@ -219,6 +220,56 @@ int32_t UnpublishedHistory(void*, void* opaqueContext, char* error, uint32_t cap
         return 1;
     }
 }
+int32_t BuildHot(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        auto& graph = context.Graph();
+        auto shader = context.State<renderlab::shader::HotComputePipeline>(
+            "hot",
+            [&]
+            {
+                renderlab::shader::ProgramRequest request;
+                request.entry = {renderlab::rhi::ShaderStage::Compute,
+                                 context.Project().root / "hot-frame.hlsl", "CSMain"};
+                request.target = context.ShaderTarget();
+                if (request.target == renderlab::shader::Target::Spirv)
+                    request.defines["SPIRV"] = "1";
+                return std::make_shared<renderlab::shader::HotComputePipeline>(
+                    context.Runtime(), request,
+                    std::vector<renderlab::rhi::BindingDesc>{
+                        {0, renderlab::rhi::BindingKind::StorageTexture}});
+            });
+        shader->Poll();
+        const auto selected = shader->Select();
+        context.Frame().projectShaders->Use("hot", shader, selected);
+        if (selected.candidate && context.Frame().projectSettings &&
+            context.Frame().projectSettings->GetBool("test.reject-candidate", false))
+            throw std::invalid_argument("intentional candidate graph failure");
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        auto texture =
+            graph.CreateTexture("Project.Hot", {camera.width, camera.height,
+                                                renderlab::rhi::Format::Rgba32Float, true, false});
+        auto pass = graph.AddComputePass("Project.HotCompute");
+        texture = pass.WriteTexture(texture);
+        pass.Execute(
+            [pipeline = selected.pipeline, texture](renderlab::rendergraph::ComputeContext& cmd)
+            {
+                cmd.Bind(pipeline);
+                cmd.BindTexture(0, texture);
+                cmd.Dispatch(40, 40);
+            });
+        context.SetOutput("Project.Hot");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
      nullptr},
@@ -239,8 +290,10 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.state", RENDERLAB_PROJECT_EMPTY, BuildState,
      nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.state-other", RENDERLAB_PROJECT_EMPTY,
-     BuildState, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 10, builders};
+     BuildState, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.hot", RENDERLAB_PROJECT_EMPTY, BuildHot,
+     nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 11, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {

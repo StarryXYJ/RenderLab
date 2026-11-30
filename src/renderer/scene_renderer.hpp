@@ -178,6 +178,9 @@ public:
     void ValidatePipeline(PipelineType pipeline);
     /// Owner-thread preflight for an interactive configuration before changing the active view.
     void ValidateOptions(const SceneRenderOptions& options);
+    /// Poll registered project shaders on the render owner; true when a candidate needs a frame.
+    bool PollProjectShaders(std::string_view pipeline);
+    std::vector<std::string> TakeProjectShaderDiagnostics();
     const scene::Snapshot& LastSnapshot() const;
     const std::map<std::string, assets::Model>& Models() const;
     rhi::UploadPool::Statistics UploadStatistics() const;
@@ -192,6 +195,10 @@ public:
                          const std::filesystem::path& dump = {}, SceneRenderOptions options = {});
 
 private:
+    SceneReadback RenderAttempt(std::shared_ptr<rhi::Texture> target, rhi::State initial,
+                                rhi::Swapchain* swapchain, bool readback,
+                                const std::filesystem::path& dump, SceneRenderOptions options,
+                                class ProjectShaderFrame& shaderFrame);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

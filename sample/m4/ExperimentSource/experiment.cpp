@@ -3,8 +3,10 @@
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_settings.hpp"
+#include "renderer/project_shader_frame.hpp"
 #include "rendergraph/graph.hpp"
 #include "shader/dxc_compiler.hpp"
+#include "shader/hot_compute.hpp"
 
 #include <array>
 #include <bit>
@@ -103,33 +105,36 @@ int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capaci
         auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
         auto& graph = context.Graph();
         auto& runtime = context.Runtime();
-        const auto pipeline = context.State<renderlab::rhi::Pipeline>(
+        const auto shader = context.State<renderlab::shader::HotComputePipeline>(
             "experiment.compute",
             [&]
             {
-                renderlab::shader::DxcCompiler compiler;
                 renderlab::shader::ProgramRequest request;
                 request.entry = {
                     renderlab::rhi::ShaderStage::Compute,
                     context.Project().root / "ExperimentSource/shaders/experiment.hlsl", "CSMain"};
                 request.target = context.ShaderTarget();
-                renderlab::rhi::PipelineDesc desc;
-                desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
-                                                    compiler.Compile(request), "CSMain");
-                desc.layout =
-                    runtime.CreateLayout({{0, renderlab::rhi::BindingKind::SampledTexture},
-                                          {1, renderlab::rhi::BindingKind::StorageTexture},
-                                          {2, renderlab::rhi::BindingKind::ConstantBuffer},
-                                          {3, renderlab::rhi::BindingKind::SampledTexture}});
-                return runtime.CreatePipeline(std::move(desc));
+                return std::make_shared<renderlab::shader::HotComputePipeline>(
+                    runtime, std::move(request),
+                    std::vector<renderlab::rhi::BindingDesc>{
+                        {0, renderlab::rhi::BindingKind::SampledTexture},
+                        {1, renderlab::rhi::BindingKind::StorageTexture},
+                        {2, renderlab::rhi::BindingKind::ConstantBuffer},
+                        {3, renderlab::rhi::BindingKind::SampledTexture}});
             });
+        shader->Poll();
+        const auto selected = shader->Select();
+        if (!context.Frame().projectShaders)
+            throw std::logic_error("Project shader frame transaction is unavailable");
+        context.Frame().projectShaders->Use("experiment.compute", shader, selected);
+        const auto pipeline = selected.pipeline;
         double blue = .75;
         if (const auto& settings = context.Frame().projectSettings)
             blue = settings->GetNumber("example.blue", blue);
         if (blue < 0 || blue > 4)
             throw std::invalid_argument("example.blue must be in [0,4]");
         const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
-        uint64_t revision = std::bit_cast<uint64_t>(blue);
+        uint64_t revision = std::bit_cast<uint64_t>(blue) ^ selected.generation;
         const auto mix = [&](uint32_t value) { revision = (revision ^ value) * 1099511628211ull; };
         for (float value : context.Scene().viewProjection.values)
             mix(std::bit_cast<uint32_t>(value));

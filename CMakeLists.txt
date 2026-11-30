@@ -266,7 +266,7 @@ if(BUILD_TESTING)
         $<TARGET_FILE:renderlab_project_fixture_8> $<TARGET_FILE:renderlab_project_fixture_9>
         $<TARGET_FILE:renderlab_project_fixture_10> $<TARGET_FILE:renderlab_project_fixture_11>)
     add_library(renderlab_project_render_fixture SHARED tests/project_render_fixture.cpp)
-    target_link_libraries(renderlab_project_render_fixture PRIVATE renderlab_options renderlab_rendergraph)
+    target_link_libraries(renderlab_project_render_fixture PRIVATE renderlab_options renderlab_rendergraph renderlab_shader)
     add_executable(renderlab_project_render_tests tests/project_render_tests.cpp)
     target_link_libraries(renderlab_project_render_tests PRIVATE renderlab_options renderlab_renderer
         renderlab_project_module renderlab_rhi renderlab_content renderlab_core renderlab_platform
