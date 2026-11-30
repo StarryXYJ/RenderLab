@@ -4,12 +4,12 @@
     "net10.0": {
       "AutoSettingUI.Avalonia12": {
         "type": "Direct",
-        "requested": "[2.0.0, )",
-        "resolved": "2.0.0",
-        "contentHash": "QqBZ+zQQAy34FYUwufR5K3FXQfbSbnBkkZTpKwoP1NOiuV9N0vHLr4KI0MaafDPCSJwrXe3QKOp4+3zSq1Jr1A==",
+        "requested": "[2.0.1, )",
+        "resolved": "2.0.1",
+        "contentHash": "EmNjUnzZnOdyOpCifASL52QHdxpPOazpdYooS8JCieXXpBcju54EhU8n1DwpGpYD2GVGfwGEccvrYnUbLI0j9A==",
         "dependencies": {
-          "AutoSettingUI.Core": "2.0.0",
-          "AutoSettingUI.Extension.Shared": "2.0.0",
+          "AutoSettingUI.Core": "2.0.1",
+          "AutoSettingUI.Extension.Shared": "2.0.1",
           "Avalonia": "12.0.5",
           "Avalonia.Controls.ColorPicker": "12.0.5",
           "Avalonia.Themes.Fluent": "12.0.5"
@@ -17,15 +17,15 @@
       },
       "AutoSettingUI.Core": {
         "type": "Transitive",
-        "resolved": "2.0.0",
-        "contentHash": "qXTUWpPWJqpJMg1mikBsqshFt5vrYNzuyAFEzM5qvF9qbQ3kHV8KRzWp1Dk3rzH+onCkkbB8EZmBoh9vc5QUnQ=="
+        "resolved": "2.0.1",
+        "contentHash": "KL0xo7przuUDX6g4ryGjEpdcYhmmuMAPERQ64E2MNXwMwQPhufi86Ps+7s4nsyeHcuste56yFCJeOTG1gR+D7w=="
       },
       "AutoSettingUI.Extension.Shared": {
         "type": "Transitive",
-        "resolved": "2.0.0",
-        "contentHash": "7WfUqYl9lqh4XEIKGnqU6iVKnfw67ApfaaRBbeO4VMKOiOcFesf+IyvxLRweJ6gNWHifLcwQYvCU6lFYztr6Jg==",
+        "resolved": "2.0.1",
+        "contentHash": "7GpQy/g+1YxzIvToMtvFIRSqtC3xstUMsPyJcM4UK0H/5Ik2I+dR1EZjwzIRLQ/s9w64pTXQ/fFliGEJ3dqwYw==",
         "dependencies": {
-          "AutoSettingUI.Core": "2.0.0"
+          "AutoSettingUI.Core": "2.0.1"
         }
       },
       "Avalonia": {

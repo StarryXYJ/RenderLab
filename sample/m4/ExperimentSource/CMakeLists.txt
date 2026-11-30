@@ -7,3 +7,15 @@ add_custom_target(example_project
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:example_project_render>
         "${example_module_dir}/experiment.dll"
     DEPENDS example_project_render VERBATIM)
+
+# The native-only target remains available to Player-only builds.
+find_program(example_dotnet NAMES dotnet)
+if(example_dotnet)
+    add_custom_target(example_project_settings
+        COMMAND "${example_dotnet}" build "${CMAKE_CURRENT_SOURCE_DIR}/settings/ExperimentSettings.csproj"
+            --configuration $<IF:$<CONFIG:Debug>,Debug,Release>
+            --output "${CMAKE_CURRENT_SOURCE_DIR}/../Library/Managed"
+            -p:RestoreLockedMode=true "-p:RenderLabRoot=${CMAKE_SOURCE_DIR}"
+        VERBATIM)
+    add_custom_target(example_project_all DEPENDS example_project example_project_settings)
+endif()

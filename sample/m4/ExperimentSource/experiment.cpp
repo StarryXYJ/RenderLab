@@ -7,6 +7,7 @@
 #include "shader/dxc_compiler.hpp"
 
 #include <array>
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -118,7 +119,8 @@ int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capaci
                 desc.layout =
                     runtime.CreateLayout({{0, renderlab::rhi::BindingKind::SampledTexture},
                                           {1, renderlab::rhi::BindingKind::StorageTexture},
-                                          {2, renderlab::rhi::BindingKind::ConstantBuffer}});
+                                          {2, renderlab::rhi::BindingKind::ConstantBuffer},
+                                          {3, renderlab::rhi::BindingKind::SampledTexture}});
                 return runtime.CreatePipeline(std::move(desc));
             });
         double blue = .75;
@@ -126,20 +128,40 @@ int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capaci
             blue = settings->GetNumber("example.blue", blue);
         if (blue < 0 || blue > 4)
             throw std::invalid_argument("example.blue must be in [0,4]");
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        uint64_t revision = std::bit_cast<uint64_t>(blue);
+        const auto mix = [&](uint32_t value) { revision = (revision ^ value) * 1099511628211ull; };
+        for (float value : context.Scene().viewProjection.values)
+            mix(std::bit_cast<uint32_t>(value));
+        for (const auto& instance : context.Scene().allInstances)
+        {
+            for (char c : instance.id)
+                mix(static_cast<unsigned char>(c));
+            for (char c : instance.model)
+                mix(static_cast<unsigned char>(c));
+            for (char c : instance.mesh)
+                mix(static_cast<unsigned char>(c));
+            for (char c : instance.material)
+                mix(static_cast<unsigned char>(c));
+            for (float value : instance.world.values)
+                mix(std::bit_cast<uint32_t>(value));
+        }
+        const auto history = context.History().AcquireTexture(
+            "experiment.compute", "radiance",
+            {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false},
+            revision);
         std::array<float, 64> parameters{};
         parameters[0] = static_cast<float>(blue);
+        parameters[1] = history.previousValid ? 1.f : 0.f;
         auto constants = runtime.CreateBuffer(
             {sizeof(parameters), renderlab::rhi::Memory::Upload, "Example.Compute.Parameters"});
         std::memcpy(constants->Map().data(), parameters.data(), sizeof(parameters));
         const auto input = graph.ImportBuffer("Example.Compute.Parameters", constants,
                                               {renderlab::rhi::State::HostWrite, true});
-        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
-        graph.CreateTexture(
-            "Example.Compute.Output",
-            {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false});
         auto pass = graph.AddComputePass("Example.Compute");
         const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
-        const auto output = pass.WriteTexture("Example.Compute.Output");
+        const auto previous = history.previousValid ? pass.ReadTexture(history.previous) : albedo;
+        const auto output = pass.WriteTexture(history.current);
         pass.ReadBuffer(input, renderlab::rendergraph::Use::Uniform);
         pass.Execute(
             [=](renderlab::rendergraph::ComputeContext& command)
@@ -148,9 +170,11 @@ int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capaci
                 command.BindTexture(0, albedo);
                 command.BindTexture(1, output);
                 command.BindBuffer(2, input, 0, sizeof(parameters));
+                command.BindTexture(3, previous);
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
-        context.SetOutput("Example.Compute.Output");
+        context.History().Publish(output);
+        context.SetOutput(history.currentName);
         return 0;
     }
     catch (const std::exception& failure)

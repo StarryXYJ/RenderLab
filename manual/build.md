@@ -583,21 +583,39 @@ M1 首期资源为单 mip/layer 的 2D 纹理、显式单流顶点布局和单 G
 
 ```powershell
 cmake --preset windows-release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path sample/m4/ExperimentSource).Path)"
-cmake --build --preset windows-release --target example_project renderlab_player renderlab_editor_bridge
+cmake --build --preset windows-release --target example_project_all renderlab_player renderlab_editor_bridge
 ./tools/build-editor.ps1
 ./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/m4/Experiment.rlproject
 ```
 
-`example_project` 将 `experiment.dll` 放入 `sample/m4/Library/Modules`，该目录不纳入版本管理；重复构建目标会补回删除的 DLL。示例节点清空 HDR CameraColor 为蓝色，便于确认管线生效；在 Render Settings 可切到内置管线查看原场景。Player 直接使用同一项目描述：
+`example_project_all` 需要 .NET SDK 和 NuGet 锁定依赖；它构建原生模块和 C# DTO，将
+`experiment.dll` 与 `ExperimentSettings.dll` 分别放入项目的 `Library/Modules` 和 `Library/Managed`。
+只需原生 Player 时可构建 `example_project`；Editor 打开示例需要先构建联合目标。Library 不纳入
+版本管理，重复构建会补回产物。示例节点清空 HDR CameraColor 为蓝色，便于确认管线生效；在 Render Settings 可切到内置管线查看原场景。Player 直接使用同一项目描述：
 
 该模块还注册 `example.empty`：在 Render Settings 的管线列表选择它，可验证不注入
 Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指定为最终输出；构图和
 输出契约见 [项目模块](../docs/project-modules.md)。`example.history` 展示项目纹理历史；
 首次及后续帧的颜色不同，缩放视口会按新尺寸重置历史。`example.compute` 使用 Deferred 基底，
-加载项目内 `ExperimentSource/shaders/experiment.hlsl`，读取 GBuffer 和项目参数；首次使用同步编译，
-修改 Shader 后重新打开项目或场景。`example.rayquery` 使用 Ray Tracing 基底和项目内
+加载项目内 `ExperimentSource/shaders/experiment.hlsl`，读取 GBuffer 和项目参数，使用纹理历史
+产生可见的时序红色信号。示例的 revision 覆盖参数、视图矩阵和实例身份/变换；原地修改材质
+或几何资产时需要自行失效历史。首次使用同步编译，修改 Shader 后重新打开项目或场景。`example.rayquery` 使用 Ray Tracing 基底和项目内
 `ray_query.hlsl`，红色表示场景遮挡、绿色表示未遮挡，背景为黑色。需要设备支持当前光追基底。
 升级到 Graph ABI 6 后须重新构建项目模块。
+
+从示例创建独立课题时，可以把 `Assets`、`ProjectSettings`、`ExperimentSource` 和
+`Experiment.rlproject` 复制到新的项目根目录，修改清单 `id` 为新的 32 位小写 UUID，按需
+修改项目内的 C++、HLSL 和 C# DTO。然后在引擎仓库目录中，将新项目源码目录指定给构建：
+
+```powershell
+cmake --preset windows-release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path <项目根目录>/ExperimentSource).Path)"
+cmake --build --preset windows-release --target example_project_all
+```
+
+CMake 为不同项目源码目录分配不同构建子目录，避免切换时复用另一项目的对象文件；一次
+配置只加入一个项目。联合目标向项目 `Library` 写入产物，项目 C# 引用由构建传入引擎根目录。
+构建原生 DLL 前需关闭使用它的会话；Editor 的 File/Open Project 可打开已构建项目，当前没有
+自动创建项目、自动编译或模块热重载。该路径仍依赖本机引擎构建，不是独立分发包。
 
 ```powershell
 ./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/Experiment.rlproject

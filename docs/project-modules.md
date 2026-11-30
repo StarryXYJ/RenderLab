@@ -17,7 +17,9 @@
 所需的 DXIL 或 SPIR-V，`Scene()` 是当前场景的只读提取快照。它们只在当前构图回调中借用；
 延迟回调必须按值捕获所需数据。项目可按需链接 `renderlab_shader` 编译自己的 HLSL，
 `sample/m4/ExperimentSource/shaders/experiment.hlsl` 展示读取 Deferred 的
-`GBuffer.AlbedoMetallic` 和项目参数的 Compute 节点。示例首次使用时同步编译，修改 Shader
+`GBuffer.AlbedoMetallic`、项目参数和跨帧纹理历史的 Compute 节点；后续帧增加可见的红色
+时序信号，以便观察历史复用。示例 revision 包含参数、视图矩阵和实例身份/变换，不能
+检测材质或几何文件原地变化，项目必须自行决定所有语义失效条件。示例首次使用时同步编译，修改 Shader
 后需重新打开场景或项目；尚无项目 Shader 自动热更新。`example.rayquery` 使用 Ray Tracing
 基底，从 `Frame().rayTracing` 获取场景加速结构、Graph 存储名称和参数范围，声明 AS、
 `CameraDepth`、`GBuffer.NormalRoughness` 的读取后执行项目 HLSL 中的 Ray Query。
@@ -156,6 +158,6 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 
 `SceneRenderer` 的 `SceneRenderOptions.projectPipeline` 可指定已注册项目管线。旧式节点列表使用 Forward 基底，按节点声明顺序插入 Pass；构图表的基底与输出规则见上文。Graph 负责依赖、剔除和同步，顺序边不会保活无输出的 Pass。节点失败或管线不存在会报告错误；项目自定义设备能力声明尚未提供。
 
-`sample/m4/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。示例把 DLL 放到项目 Library，构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。切换项目仍只是加载已有模块，未实现自动构建或模块热重载。
+`sample/m4/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。切换项目仍只是加载已有模块，未实现自动构建或模块热重载。
 
 独立 DLL 的图执行测试在 `tests/project_render_fixture.cpp`；注册测试在 `tests/project_module_fixture.cpp`。构建 `renderlab_project_render_tests`、`renderlab_project_module_tests` 后，运行 `ctest -R "^(project_module.contracts|gpu\.(dx12|vulkan)\.project_render)$" --output-on-failure`。

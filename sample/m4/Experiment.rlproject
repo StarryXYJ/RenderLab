@@ -6,7 +6,15 @@
   "startScene": "7769f044b94a4f26b81cec8994bef5ad",
   "rendering": {
     "version": 1,
-    "modules": ["Library/Modules/experiment.dll"],
+    "modules": [
+      "Library/Modules/experiment.dll"
+    ],
     "defaultPipeline": "example.blue"
+  },
+  "settings": {
+    "version": 1,
+    "assembly": "Library/Managed/ExperimentSettings.dll",
+    "entry": "Experiment.SettingsDefinition",
+    "defaults": "ProjectSettings/experiment.json"
   }
 }
