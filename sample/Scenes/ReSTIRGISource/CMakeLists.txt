@@ -6,3 +6,22 @@ add_custom_target(restirgi_project
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:restirgi_project_render>
         "${CMAKE_CURRENT_SOURCE_DIR}/../Library/Modules/restirgi.dll"
     DEPENDS restirgi_project_render VERBATIM)
+
+if(BUILD_TESTING)
+    add_executable(restirgi_reservoir_tests reservoir_tests.cpp)
+    target_link_libraries(restirgi_reservoir_tests PRIVATE renderlab_options renderlab_rendergraph
+        renderlab_rhi renderlab_shader renderlab_core renderlab_platform)
+    add_custom_command(TARGET restirgi_reservoir_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_dxc>
+            $<TARGET_FILE_DIR:restirgi_reservoir_tests>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_pix>
+            $<TARGET_FILE_DIR:restirgi_reservoir_tests> VERBATIM)
+    if(RENDERLAB_GPU_TESTS)
+        foreach(backend IN ITEMS dx12 vulkan)
+            add_test(NAME gpu.${backend}.restirgi_reservoir COMMAND restirgi_reservoir_tests
+                ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/reservoir_test.hlsl"
+                "${CMAKE_BINARY_DIR}/restirgi-reservoir-${backend}.log")
+            set_tests_properties(gpu.${backend}.restirgi_reservoir PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
+        endforeach()
+    endif()
+endif()

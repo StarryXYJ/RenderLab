@@ -1,6 +1,7 @@
 #define RENDERLAB_RAY_QUERY_SURFACE
 #include "RaySurface.hlsli"
 #include "RectAreaLight.hlsli"
+#include "reservoir.hlsli"
 
 RaytracingAccelerationStructure Scene : register(t0);
 Texture2D<float> Depth : register(t1);
@@ -17,15 +18,6 @@ cbuffer Parameters : register(b4)
 #endif
 RWTexture2D<float4> Output : register(u12);
 Texture2D<float4> Direct : register(t13);
-struct Reservoir
-{
-    float4 receiver;
-    float4 hit;
-    float4 contribution;
-    float4 weights;
-    uint4 geometry;
-    uint4 metadata;
-};
 RWStructuredBuffer<Reservoir> Reservoirs : register(u14);
 
 uint Hash(uint x)
@@ -167,25 +159,11 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         float4 hit;
         uint4 geometry;
         float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry);
-        if (!all(isfinite(contribution))) continue;
         float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
-        if (!(target > 0) || !isfinite(target)) continue;
-        float total = reservoir.weights.x + target;
-        if (!isfinite(total)) continue;
-        reservoir.weights.x = total;
-        if (Random(state) * reservoir.weights.x < target)
-        {
-            reservoir.hit = hit;
-            reservoir.geometry = geometry;
-            reservoir.contribution = float4(contribution, target);
-            reservoir.metadata.x = seed;
-        }
+        ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, Random(state));
     }
     reservoir.weights.y = candidateCount;
-    float3 indirect = reservoir.contribution.w > 0
-        ? reservoir.contribution.xyz * (reservoir.weights.x /
-                                        (candidateCount * reservoir.contribution.w))
-        : 0;
+    float3 indirect = ReservoirEstimate(reservoir, candidateCount);
     Reservoirs[pixel] = reservoir;
     Output[id.xy] = direct + float4(indirect, 0);
 }

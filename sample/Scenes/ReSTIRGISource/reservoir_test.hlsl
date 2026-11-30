@@ -1,0 +1,48 @@
+#include "reservoir.hlsli"
+RWStructuredBuffer<float4> Results : register(u0);
+uint Hash(uint x)
+{
+    x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16;
+    return x;
+}
+float Random(inout uint state)
+{
+    state = Hash(state + 0x9e3779b9);
+    return (state >> 8) * (1.0 / 16777216.0);
+}
+[numthreads(64, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    Reservoir reservoir = (Reservoir)0;
+    if (id.x == 65532)
+    {
+        ReservoirUpdate(reservoir, float3(1, 0, 0), 1e-35, 0, 0, 3, 0);
+        Results[id.x] = float4(ReservoirEstimate(reservoir, 1).x, reservoir.metadata.x, 0, 0);
+        return;
+    }
+    if (id.x == 65533)
+    {
+        ReservoirUpdate(reservoir, float3(1, 0, 0), 0, 0, 0, 9, .5);
+        Results[id.x] = float4(ReservoirEstimate(reservoir, 1), reservoir.weights.x);
+        return;
+    }
+    if (id.x == 65534)
+    {
+        ReservoirUpdate(reservoir, float3(1, 0, 0), 3e38, 0, 0, 4, 0);
+        ReservoirUpdate(reservoir, float3(0, 1, 0), 3e38, 0, 0, 5, 0);
+        Results[id.x] = float4(ReservoirEstimate(reservoir, 1).x,
+                               reservoir.metadata.x, reservoir.weights.x, 0);
+        return;
+    }
+    if (id.x == 65535)
+    {
+        ReservoirUpdate(reservoir, float3(asfloat(0x7f800000), 0, 0), 1, 0, 0, 9, 0);
+        Results[id.x] = float4(ReservoirEstimate(reservoir, 1), reservoir.weights.x);
+        return;
+    }
+    uint state = Hash(id.x + 1);
+    ReservoirUpdate(reservoir, float3(1, 0, 0), 1, 0, 0, 0, Random(state));
+    ReservoirUpdate(reservoir, float3(0, 1, 0), 2, 0, 0, 1, Random(state));
+    ReservoirUpdate(reservoir, float3(0, 0, 1), 7, 0, 0, 2, Random(state));
+    Results[id.x] = float4(ReservoirEstimate(reservoir, 3), reservoir.metadata.x);
+}
