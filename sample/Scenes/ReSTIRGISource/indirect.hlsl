@@ -17,6 +17,16 @@ cbuffer Parameters : register(b4)
 #endif
 RWTexture2D<float4> Output : register(u12);
 Texture2D<float4> Direct : register(t13);
+struct Reservoir
+{
+    float4 receiver;
+    float4 hit;
+    float4 contribution;
+    float4 weights;
+    uint4 geometry;
+    uint4 metadata;
+};
+RWStructuredBuffer<Reservoir> Reservoirs : register(u14);
 
 uint Hash(uint x)
 {
@@ -63,21 +73,11 @@ float3 SampleHemisphere(float3 normal, float2 xi)
                          normal * sqrt(max(0, 1 - xi.x)));
 }
 
-[numthreads(8, 8, 1)]
-void CSMain(uint3 id : SV_DispatchThreadID)
+float3 Candidate(float3 position, float3 normal, float4 normalData, float4 material,
+                 inout uint state, out float4 hit, out uint4 geometry)
 {
-    uint width, height; Output.GetDimensions(width, height);
-    if (id.x >= width || id.y >= height) return;
-    float4 direct = Direct.Load(int3(id.xy, 0));
-    float depth = Depth.Load(int3(id.xy, 0));
-    if (depth <= 1e-7) { Output[id.xy] = direct; return; }
-    float2 ndc = float2((id.x + .5) * 2 / width - 1, 1 - (id.y + .5) * 2 / height);
-    float4 position4 = mul(InverseViewProjection, float4(ndc, depth, 1));
-    float3 position = position4.xyz / position4.w;
-    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
-    float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
-    float3 normal = SafeNormalize(normalData.xyz);
-    uint state = Hash(id.x + id.y * width + (uint)Options.y * 0x632be5ab);
+    hit = 0;
+    geometry = 0;
     float2 xi = float2(Random(state), Random(state));
     float3 direction = SampleHemisphere(normal, xi);
     RayDesc ray;
@@ -86,15 +86,18 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
     while (query.Proceed()) {}
-    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) { Output[id.xy] = direct; return; }
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return 0;
     float hitDistance = query.CommittedRayT();
     [loop] for (uint i = 0; i < min((uint)Options.x, 2u); ++i)
     {
         float lightDistance;
         if (IntersectRectEmitter(Light(i), ray.Origin, direction, ray.TMin, hitDistance, lightDistance))
-        { Output[id.xy] = direct; return; }
+        return 0;
     }
     float3 hitPosition = ray.Origin + direction * hitDistance;
+    hit = float4(hitPosition, hitDistance);
+    geometry = uint4(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(),
+                     asuint(query.CommittedTriangleBarycentrics()));
     bool unlit;
     MaterialSurface surface = EvaluateRaySurfaceData(query.CommittedInstanceID(),
         query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
@@ -131,6 +134,58 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     EvaluateBRDFComponents(material.rgb, material.a, normalData.w, normal,
         SafeNormalize(Camera.xyz - position), direction, diffuse, specular);
     float cosine = saturate(dot(normal, direction));
-    float3 indirect = cosine > 0 ? radiance * diffuse * (RenderLabPi / cosine) : 0;
+    return cosine > 0 ? radiance * diffuse * (RenderLabPi / cosine) : 0;
+}
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height; Output.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    uint pixel = id.x + id.y * width;
+    Reservoir reservoir = (Reservoir)0;
+    float4 direct = Direct.Load(int3(id.xy, 0));
+    float depth = Depth.Load(int3(id.xy, 0));
+    if (depth <= 1e-7)
+    {
+        Output[id.xy] = direct;
+        Reservoirs[pixel] = reservoir;
+        return;
+    }
+    float2 ndc = float2((id.x + .5) * 2 / width - 1, 1 - (id.y + .5) * 2 / height);
+    float4 position4 = mul(InverseViewProjection, float4(ndc, depth, 1));
+    float3 position = position4.xyz / position4.w;
+    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
+    float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
+    float3 normal = SafeNormalize(normalData.xyz);
+    uint state = Hash(pixel + (uint)Options.y * 0x632be5ab);
+    reservoir.receiver = float4(position, depth);
+    const uint candidateCount = 4;
+    [loop] for (uint i = 0; i < candidateCount; ++i)
+    {
+        uint seed = state;
+        float4 hit;
+        uint4 geometry;
+        float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry);
+        if (!all(isfinite(contribution))) continue;
+        float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
+        if (!(target > 0) || !isfinite(target)) continue;
+        float total = reservoir.weights.x + target;
+        if (!isfinite(total)) continue;
+        reservoir.weights.x = total;
+        if (Random(state) * reservoir.weights.x < target)
+        {
+            reservoir.hit = hit;
+            reservoir.geometry = geometry;
+            reservoir.contribution = float4(contribution, target);
+            reservoir.metadata.x = seed;
+        }
+    }
+    reservoir.weights.y = candidateCount;
+    float3 indirect = reservoir.contribution.w > 0
+        ? reservoir.contribution.xyz * (reservoir.weights.x /
+                                        (candidateCount * reservoir.contribution.w))
+        : 0;
+    Reservoirs[pixel] = reservoir;
     Output[id.xy] = direct + float4(indirect, 0);
 }

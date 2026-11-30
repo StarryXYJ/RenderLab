@@ -78,6 +78,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 layout.push_back({11, renderlab::rhi::BindingKind::Sampler});
                 layout.push_back({12, renderlab::rhi::BindingKind::StorageTexture});
                 layout.push_back({13, renderlab::rhi::BindingKind::SampledTexture});
+                layout.push_back({14, renderlab::rhi::BindingKind::StorageBuffer});
                 desc.layout = runtime.CreateLayout(std::move(layout));
                 return runtime.CreatePipeline(std::move(desc));
             });
@@ -115,6 +116,9 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
         graph.CreateTexture("ReSTIRGI.Output", {camera.width, camera.height,
                                                 renderlab::rhi::Format::Rgba32Float, true, false});
+        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 96;
+        graph.CreateBuffer("ReSTIRGI.Reservoirs",
+                           {reservoirBytes, renderlab::rhi::Memory::Device, "", true});
         auto pass = graph.AddComputePass("ReSTIRGI.IndirectBaseline");
         const auto accelerationStorage = pass.ReadBuffer(
             scene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
@@ -126,6 +130,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const auto direct = pass.ReadTexture("CameraColor");
         const auto atlas = pass.ReadTexture(scene.SurfaceAtlas().texture);
         const auto output = pass.WriteTexture("ReSTIRGI.Output");
+        const auto reservoirs = pass.WriteBuffer("ReSTIRGI.Reservoirs");
         std::array<renderlab::rendergraph::BufferHandle, 5> handles{};
         std::array<renderlab::renderer::BufferBinding, 5> bindings{};
         const auto surfaceBuffers = scene.SurfaceBuffers();
@@ -152,6 +157,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 command.BindSampler(11, sampler);
                 command.BindTexture(12, output);
                 command.BindTexture(13, direct);
+                command.BindBuffer(14, reservoirs, 0, reservoirBytes, 96);
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
         context.SetOutput("ReSTIRGI.Output");
