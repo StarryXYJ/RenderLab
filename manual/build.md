@@ -584,14 +584,15 @@ M1 首期资源为单 mip/layer 的 2D 纹理、显式单流顶点布局和单 G
 ```powershell
 cmake --preset windows-release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path sample/m4/ExperimentSource).Path)"
 cmake --build --preset windows-release --target example_project_all renderlab_player renderlab_editor_bridge
+dotnet run --project sample/m4/ExperimentSource/managed/ExperimentPipelines.csproj -c Release -- sample/m4/Library/experiment-pipelines.json
 ./tools/build-editor.ps1
 ./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/m4/Experiment.rlproject
 ```
 
 `example_project_all` 需要 .NET SDK 和 NuGet 锁定依赖；它构建原生模块和 C# DTO，将
 `experiment.dll` 与 `ExperimentSettings.dll` 分别放入项目的 `Library/Modules` 和 `Library/Managed`。
-只需原生 Player 时可构建 `example_project`；Editor 打开示例需要先构建联合目标。Library 不纳入
-版本管理，重复构建会补回产物。示例节点清空 HDR CameraColor 为蓝色，便于确认管线生效；在 Render Settings 可切到内置管线查看原场景。Player 直接使用同一项目描述：
+Player 只需原生模块和导出的管线描述；Editor 还需要设置程序集。Library 不纳入
+版本管理，重新构建及导出会补回产物。示例节点清空 HDR CameraColor 为蓝色，便于确认管线生效；在 Render Settings 可切到内置管线查看原场景。
 
 该模块还注册 `example.empty`：在 Render Settings 的管线列表选择它，可验证不注入
 Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指定为最终输出；构图和
@@ -610,6 +611,8 @@ Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指�
 ```powershell
 cmake --preset windows-release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path <项目根目录>/ExperimentSource).Path)"
 cmake --build --preset windows-release --target example_project_all
+dotnet build <项目根目录>/ExperimentSource/managed/ExperimentPipelines.csproj -c Release "-p:RenderLabRoot=$((Get-Location).Path)/"
+dotnet run --project <项目根目录>/ExperimentSource/managed/ExperimentPipelines.csproj -c Release --no-build -- <项目根目录>/Library/experiment-pipelines.json
 ```
 
 CMake 为不同项目源码目录分配不同构建子目录，避免切换时复用另一项目的对象文件；一次
@@ -623,24 +626,9 @@ CMake 为不同项目源码目录分配不同构建子目录，避免切换时�
 
 项目的 `CMakeLists.txt` 可引用 `renderlab_options` 和 `renderlab_rendergraph`，并负责把生成模块放到清单指定位置；入口只接受一个可信源码目录。DLL 与宿主必须同源、同工具链及构建配置。重编译前关闭正在使用该 DLL 的会话；构建树不再需要该项目时重新配置 `-DRENDERLAB_PROJECT_SOURCE_DIR=`。项目切换不会自动构建或重新加载 DLL，Player 打包也不会自动收集它。
 
-同一节点也可由 C# 注册到管线：先按上面步骤构建原生模块，然后在仓库根目录导出描述并打开示例项目：
-
-```powershell
-dotnet run --project sample/m4/ExperimentSource/managed/ExperimentPipelines.csproj -c Release -- sample/m4/Library/experiment-pipelines.json
-./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/m4/ExperimentManaged.rlproject
-./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/ExperimentManaged.rlproject
-```
-
-示例 C# 入口位于 `sample/m4/ExperimentSource/managed/Program.cs`。输出文件位于被忽略的
-Library 目录，须先导出才能打开项目；运行中的项目不监视它的变化，重新导出后须重新打开。
-
-配置 DTO 与原生默认值示例还需构建项目设置程序集，然后打开 `ExperimentSettings.rlproject`：
-
-```powershell
-dotnet build sample/m4/ExperimentSource/settings/ExperimentSettings.csproj -c Release -o sample/m4/Library/Managed
-./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/m4/ExperimentSettings.rlproject
-./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/ExperimentSettings.rlproject
-```
+同一节点由 C# 注册到默认管线：示例入口位于 `sample/m4/ExperimentSource/managed/Program.cs`。
+上面的命令将描述导出到被忽略的 Library 目录，须先导出才能打开项目；运行中的项目不监视
+它的变化，重新导出后须重新打开。原生注册的 `example.blue` 管线仍可在 Editor 中选择。
 
 `sample/m4/ProjectSettings/experiment.json` 定义蓝色分量的项目默认值；改变后需重新打开项目。
 Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个人值。Player 使用文件中的

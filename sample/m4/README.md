@@ -42,7 +42,7 @@ Add `--debug-panel` for native view/exposure/shadow controls, or press F1 in a s
 
 ## 项目渲染模块
 
-`Experiment.rlproject` 与 `ExperimentSource` 展示项目自行编译并注册 C++ Render Graph 节点和管线。示例节点将画面清成蓝色，便于与内置 Forward 区分；构建与运行见 [手册](../../manual/build.md#项目渲染模块示例)。
+`Experiment.rlproject` 与 `ExperimentSource` 展示项目自行编译并注册 C++ Render Graph 节点和管线、通过 C# 导出管线，以及编辑自定义参数。示例节点将画面清成蓝色，便于与内置 Forward 区分；构建与运行见 [手册](../../manual/build.md#项目渲染模块示例)。
 
 ## 多物体光照压测
 

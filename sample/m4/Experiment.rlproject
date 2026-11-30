@@ -9,7 +9,8 @@
     "modules": [
       "Library/Modules/experiment.dll"
     ],
-    "defaultPipeline": "example.blue"
+    "pipelines": "Library/experiment-pipelines.json",
+    "defaultPipeline": "example.managed-blue"
   },
   "settings": {
     "version": 1,
