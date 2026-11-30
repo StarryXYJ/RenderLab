@@ -55,6 +55,19 @@ public:
         return inputs_.sampler;
     }
 
+    /// Revisions are local to this renderer session and valid when surfaces are available.
+    uint64_t SurfaceRevision() const
+    {
+        RequireSurfaces();
+        return inputs_.surfaceRevision;
+    }
+
+    uint64_t AtlasRevision() const
+    {
+        RequireSurfaces();
+        return inputs_.atlasRevision;
+    }
+
 private:
     void RequireAcceleration() const
     {

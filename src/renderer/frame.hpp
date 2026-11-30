@@ -93,6 +93,7 @@ struct RenderFrame
         std::vector<BufferBinding> surfaces;
         std::vector<TextureBinding> reflectionTextures;
         std::shared_ptr<rhi::Sampler> sampler;
+        uint64_t surfaceRevision = 0, atlasRevision = 0;
         std::string previousRadiance, historyRadiance, previousStatistics, historyStatistics;
         std::string previousDirectRadiance, historyDirectRadiance;
         std::string previousDiffuseRadiance, historyDiffuseRadiance;

@@ -2219,6 +2219,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     if (reflections || projectSceneSurfaces)
     {
         frame.rayTracing.sampler = self.sampler;
+        frame.rayTracing.surfaceRevision = self.raySurfaceVersion;
+        frame.rayTracing.atlasRevision = self.rayAtlasVersion;
         constexpr std::array<uint32_t, 5> strides{32, 4, 16, 16, 80};
         for (uint32_t i = 0; i < 5; ++i)
             frame.rayTracing.surfaces.push_back(

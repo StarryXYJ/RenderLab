@@ -304,6 +304,21 @@ int32_t CheckEmptyRayScene(void* user, void* opaqueContext, char* error, uint32_
         const bool surface = user != nullptr;
         if (!scene.HasAcceleration() || scene.HasSurfaces() != surface)
             throw std::invalid_argument("Unexpected project ray scene resources");
+        if (surface && (!scene.SurfaceRevision() || !scene.AtlasRevision()))
+            throw std::invalid_argument("Project ray scene revisions missing");
+        if (surface)
+        {
+            auto previous = context.State<std::array<uint64_t, 2>>(
+                "test.surface-revisions",
+                [] { return std::make_shared<std::array<uint64_t, 2>>(); });
+            const auto& settings = context.Frame().projectSettings;
+            const auto expectation = settings ? settings->GetInt("test.surface-revision", 0) : 0;
+            if (expectation == 1 && scene.SurfaceRevision() != (*previous)[0])
+                throw std::invalid_argument("Unchanged surface revision changed");
+            if (expectation == 2 && scene.SurfaceRevision() <= (*previous)[0])
+                throw std::invalid_argument("Material change did not update surface revision");
+            *previous = {scene.SurfaceRevision(), scene.AtlasRevision()};
+        }
         auto& graph = context.Graph();
         auto& runtime = context.Runtime();
         const auto pipeline = context.State<renderlab::rhi::Pipeline>(

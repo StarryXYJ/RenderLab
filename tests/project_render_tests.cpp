@@ -757,6 +757,26 @@ RWTexture2D<float4> Output : register(u0);
                                                           pass.name != "RayTracing.BuildTLAS"));
                                 }),
                             "Empty surface project unexpectedly rendered an internal pipeline");
+                    settings.projectSettings = renderer::ParseProjectSettings(
+                        R"({"version":1,"values":{"test.surface-revision":1}})");
+                    const auto stableSurface = renderer.Render(color, rhi::State::CopySource,
+                                                               nullptr, false, {}, settings);
+                    runtime->Wait(stableSurface.completion);
+                    auto& objects = renderer.Document().objects;
+                    auto firstMetal = std::ranges::find(objects, "metal-0", &scene::Object::name);
+                    auto secondMetal = std::ranges::find(objects, "metal-1", &scene::Object::name);
+                    Require(firstMetal != objects.end() && secondMetal != objects.end() &&
+                                firstMetal->mesh && secondMetal->mesh,
+                            "PBR material revision fixture is missing");
+                    const auto originalMaterials = firstMetal->mesh->materials;
+                    firstMetal->mesh->materials = secondMetal->mesh->materials;
+                    settings.projectSettings = renderer::ParseProjectSettings(
+                        R"({"version":1,"values":{"test.surface-revision":2}})");
+                    const auto changedSurface = renderer.Render(color, rhi::State::CopySource,
+                                                                nullptr, false, {}, settings);
+                    runtime->Wait(changedSurface.completion);
+                    firstMetal->mesh->materials = originalMaterials;
+                    settings.projectSettings.reset();
                     renderer.SelectPipeline("test.raytracing", settings);
                     renderer.ValidateOptions(settings);
                     const auto rayFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
