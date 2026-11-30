@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -30,6 +31,14 @@ template <class F> void Fails(F operation, const std::string& message)
     }
     throw std::runtime_error("Expected failure: " + message);
 }
+class TestSettingsSource final : public renderlab::renderer::ProjectSettingsSource
+{
+public:
+    std::shared_ptr<const renderlab::renderer::ProjectSettings> Load() const override
+    {
+        return renderlab::renderer::ParseProjectSettings(R"({"version":1,"values":{"count":5}})");
+    }
+};
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
@@ -130,6 +139,25 @@ int wmain(int argc, wchar_t** argv)
                     std::get<double>(settings->values.at("gain")) == 1.25 &&
                     std::get<std::string>(settings->values.at("name")) == "test",
                 "Project settings values must retain their supported types");
+        Require(settings->GetBool("enabled", false) && settings->GetInt("count", 0) == 3 &&
+                    settings->GetNumber("gain", 0) == 1.25 &&
+                    settings->GetNumber("count", 0) == 3 &&
+                    settings->GetString("name", "") == "test",
+                "Typed project settings must preserve values and accept integer numbers");
+        Require(settings->GetBool("missing", true) && settings->GetInt("missing", 7) == 7 &&
+                    settings->GetNumber("missing", 1.5) == 1.5 &&
+                    settings->GetString("missing", "fallback") == "fallback",
+                "Missing settings must return the supplied defaults");
+        Fails([&] { settings->GetInt("gain", 9); }, "must be integer");
+        Fails([&] { settings->GetNumber("enabled", 9); }, "finite number");
+        Fails([&] { settings->GetBool("count", false); }, "must be boolean");
+        Fails([&] { settings->GetString("count", ""); }, "must be string");
+        Fails([&] { settings->GetNumber("missing", std::numeric_limits<double>::infinity()); },
+              "fallback must be finite");
+        const TestSettingsSource customSource;
+        const renderlab::renderer::ProjectSettingsSource& source = customSource;
+        Require(source.Load()->GetInt("count", 0) == 5,
+                "An independent host source must supply a project snapshot");
         Fails([] { ParseProjectSettings(R"({"version":0,"values":{}})"); }, "version");
         Fails([] { ParseProjectSettings(R"({"version":1,"values":{"x":1,"x":2}})"); }, "Duplicate");
         const auto wide = ParseProjectSettings(R"({"version":1,"values":{"x":4294967295}})");

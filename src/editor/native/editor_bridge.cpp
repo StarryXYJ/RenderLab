@@ -1505,7 +1505,7 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_configure_project_v1(rl_viewport_han
             std::shared_ptr<const renderer::ProjectSettings> settings;
             try
             {
-                settings = renderer::ParseProjectSettings(std::string_view(json, length));
+                settings = renderer::JsonProjectSettingsSource(std::string(json, length)).Load();
             }
             catch (const std::exception& failure)
             {

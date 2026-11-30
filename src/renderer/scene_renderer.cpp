@@ -256,8 +256,10 @@ struct SceneRenderer::Impl
             if (std::filesystem::file_size(*project.settingsDefaults) > 65536)
                 throw std::invalid_argument("Project settings exceed budget");
             const auto bytes = assets::detail::Read(*project.settingsDefaults);
-            defaultProjectSettings = ParseProjectSettings(
-                std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+            defaultProjectSettings =
+                JsonProjectSettingsSource(
+                    std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()))
+                    .Load();
         }
         if (project.rendering)
         {

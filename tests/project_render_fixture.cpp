@@ -1,5 +1,7 @@
+#include "renderer/frame.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
+#include "renderer/project_settings.hpp"
 #include "rendergraph/graph.hpp"
 
 #include <cstdio>
@@ -8,13 +10,18 @@
 
 namespace
 {
-int32_t Clear(void*, void* opaqueGraph, const void*, void*, char* error, uint32_t capacity)
+int32_t Clear(void*, void* opaqueGraph, const void* opaqueFrame, void*, char* error,
+              uint32_t capacity)
 {
     try
     {
         auto& graph = *static_cast<renderlab::rendergraph::Graph*>(opaqueGraph);
+        const auto& frame = *static_cast<const renderlab::renderer::RenderFrame*>(opaqueFrame);
+        const auto blue =
+            frame.projectSettings ? frame.projectSettings->GetNumber("test.blue", .75) : .75;
         auto pass = graph.AddRasterPass("Project.BlueClear");
-        pass.ColorTarget("CameraColor", renderlab::rhi::LoadOp::Clear, {0, .25f, .75f, 1});
+        pass.ColorTarget("CameraColor", renderlab::rhi::LoadOp::Clear,
+                         {0, .25f, static_cast<float>(blue), 1});
         pass.Execute([](renderlab::rendergraph::RasterContext&) {});
         return 0;
     }

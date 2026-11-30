@@ -2,6 +2,7 @@
 #include "core/log.hpp"
 #include "project/project.hpp"
 #include "renderer/project_module.hpp"
+#include "renderer/project_settings.hpp"
 #include "renderer/scene_renderer.hpp"
 #include "rhi/device.hpp"
 #include "rhi/runtime.hpp"
@@ -38,6 +39,14 @@ template <class F> void Fails(F work, const std::string& text)
     }
     throw std::runtime_error("Expected failure: " + text);
 }
+class IndependentSettingsSource final : public renderer::ProjectSettingsSource
+{
+public:
+    std::shared_ptr<const renderer::ProjectSettings> Load() const override
+    {
+        return renderer::ParseProjectSettings(R"({"version":1,"values":{"test.blue":0.5}})");
+    }
+};
 } // namespace
 
 int main(int argc, char** argv)
@@ -104,6 +113,15 @@ int main(int argc, char** argv)
                 Require(std::abs(pixel[0]) < 1e-5f && std::abs(pixel[1] - .25f) < 1e-5f &&
                             std::abs(pixel[2] - .75f) < 1e-5f,
                         "Project node did not change rendered HDR output");
+                const IndependentSettingsSource customSource;
+                settings.projectSettings = customSource.Load();
+                const auto customFrame =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(customFrame.completion);
+                std::memcpy(pixel.data(), customFrame.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[2] - .5f) < 1e-5f,
+                        "An independent settings source did not reach the project node");
+                settings.projectSettings.reset();
                 settings.projectPipeline = "test.empty";
                 renderer.ValidateOptions(settings);
                 const auto emptyFrame =

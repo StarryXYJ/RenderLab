@@ -12,6 +12,11 @@
 
 namespace renderlab::renderer
 {
+std::shared_ptr<const ProjectSettings> JsonProjectSettingsSource::Load() const
+{
+    return ParseProjectSettings(json_);
+}
+
 std::shared_ptr<const ProjectSettings> ParseProjectSettings(std::string_view text)
 {
     if (text.size() > 65536)

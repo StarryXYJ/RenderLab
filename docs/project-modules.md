@@ -74,6 +74,20 @@ Editor 已接入配置 UI 和个人值提交：编辑后显式 Apply，原生帧
 Player 读取项目默认值，不读取 Editor 个人值。程序集热重载、自定义控件的卸载及剩余错误恢复
 仍在验收，实施状态见 [阶段计划](../design/phaseplan.md)。
 
+宿主可实现 `renderer::ProjectSettingsSource::Load()` 提供一份
+`shared_ptr<const ProjectSettings>`，并把它赋给 `SceneRenderOptions::projectSettings`；
+传空值使用项目默认快照。`JsonProjectSettingsSource` 使用现有版本化 JSON 解析，Player
+默认文件和 Editor 配置提交都使用它；其他宿主可以自行提供符合相同字段、版本和值约束的
+不可变快照，并负责在提交前完成校验，不要求启动 Editor 或托管运行时。来源应在加载或
+配置变化时调用，不在每帧调用；帧与节点只使用已确认的快照。
+
+`ProjectSettings` 的 `GetBool`、`GetInt`、`GetNumber` 和 `GetString` 以稳定 ID 读取：
+只有字段缺失时才使用调用方提供的默认值，类型错误会抛出异常；`GetNumber` 接受整数或
+有限浮点数。节点仍应检查项目 schema 版本及算法范围；若构图时拒绝值，现有项目管线错误
+路径会拒绝候选帧。上述接口目前为项目级字段，不提供节点实例自动绑定或场景覆盖；快照
+只能传递基础配置值，大数据和逐帧 GPU 数据应使用资源接口。来源不能在发布后继续修改
+已返回的快照或其可变别名。
+
 模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 3，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。

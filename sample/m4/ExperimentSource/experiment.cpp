@@ -22,18 +22,9 @@ int32_t Blue(void*, void* opaqueGraph, const void* opaqueFrame, void*, char* err
         {
             if (frame.projectSettings->version != 1)
                 throw std::invalid_argument("Unsupported example settings version");
-            const auto found = frame.projectSettings->values.find("example.blue");
-            if (found != frame.projectSettings->values.end())
-            {
-                if (const auto* value = std::get_if<double>(&found->second))
-                    blue = *value;
-                else if (const auto* integerValue = std::get_if<int32_t>(&found->second))
-                    blue = *integerValue;
-                else
-                    throw std::invalid_argument("example.blue must be numeric");
-                if (blue < 0 || blue > 4)
-                    throw std::invalid_argument("example.blue must be in [0,4]");
-            }
+            blue = frame.projectSettings->GetNumber("example.blue", blue);
+            if (blue < 0 || blue > 4)
+                throw std::invalid_argument("example.blue must be in [0,4]");
         }
         auto pass = graph.AddRasterPass("Example.BlueClear");
         pass.ColorTarget("CameraColor", renderlab::rhi::LoadOp::Clear,
