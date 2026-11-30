@@ -1457,6 +1457,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     auto& self = *impl_;
     bool emptyProjectPipeline = false;
     bool projectSceneAcceleration = false;
+    bool projectSceneSurfaces = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1468,7 +1469,10 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         if (options.pipeline != ProjectBase(projectPipeline.base))
             throw std::invalid_argument("Project pipeline base does not match the host mode");
         emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;
+        projectSceneSurfaces =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
         projectSceneAcceleration =
+            projectSceneSurfaces ||
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
         if (emptyProjectPipeline && options.view != SceneView::Final &&
             options.view != SceneView::Hdr)
@@ -1630,7 +1634,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                     rayInstance.mask |= 1;
             }
             rayInstances.push_back(std::move(rayInstance));
-            if (reflections)
+            if (reflections || projectSceneSurfaces)
             {
                 const auto materialKey =
                     instance.material.empty()
@@ -1647,9 +1651,10 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             }
         }
         self.accelerationScene.EnsureMeshes(rayMeshes);
-        if (reflections)
+        if (reflections || projectSceneSurfaces)
         {
-            self.EnsureReflectionPrograms();
+            if (reflections)
+                self.EnsureReflectionPrograms();
             if (pathTracing)
                 self.EnsurePathProgram();
             const bool geometryChanged =
@@ -2188,6 +2193,9 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                 pathTracing ? self.pathTemporal : self.reflectionTemporal;
             frame.rayTracing.reconstructionPipelines = self.reflectionReconstruction;
         }
+    }
+    if (reflections || projectSceneSurfaces)
+    {
         frame.rayTracing.sampler = self.sampler;
         constexpr std::array<uint32_t, 5> strides{32, 4, 16, 16, 80};
         for (uint32_t i = 0; i < 5; ++i)
@@ -2198,11 +2206,14 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                  rendergraph::Use::ShaderRead,
                  {},
                  strides[i]});
-        frame.rayTracing.reflectionTextures = {{10, importTexture(self.rayAtlasView)},
-                                               {13, importTexture(self.environmentAtlas)},
-                                               {15, importTexture(self.brdfLut)}};
-        if (pathTracing)
-            frame.rayTracing.reflectionTextures.pop_back();
+        frame.rayTracing.reflectionTextures = {{10, importTexture(self.rayAtlasView)}};
+        if (reflections)
+        {
+            frame.rayTracing.reflectionTextures.push_back(
+                {13, importTexture(self.environmentAtlas)});
+            if (!pathTracing)
+                frame.rayTracing.reflectionTextures.push_back({15, importTexture(self.brdfLut)});
+        }
     }
     const material::ResourceResolver resolve =
         [&](const shader::Property& property, const std::string& reference)

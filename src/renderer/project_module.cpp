@@ -150,7 +150,8 @@ struct ProjectModules::Impl
                         RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
                         RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
                         RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
-                        RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION;
+                        RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
+                        RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES;
                     if (source.requirements & ~knownRequirements)
                         throw std::invalid_argument("Unknown project pipeline requirement");
                     ProjectPipeline pipeline{

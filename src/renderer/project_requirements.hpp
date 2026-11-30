@@ -11,14 +11,15 @@ namespace renderlab::renderer
 inline void ValidateProjectRequirements(uint32_t requirements, bool acceleration, bool rayQuery,
                                         bool rayTracingPipeline)
 {
-    constexpr uint32_t known = RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
-                               RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
-                               RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
-                               RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION;
+    constexpr uint32_t known =
+        RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
+        RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
+        RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES;
     if (requirements & ~known)
         throw std::invalid_argument("Unknown project pipeline requirement");
     if ((requirements & (RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE |
-                         RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION)) &&
+                         RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
+                         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES)) &&
         !acceleration)
         throw std::invalid_argument("Project pipeline requires acceleration structures");
     if ((requirements & RENDERLAB_PROJECT_REQUIRE_RAY_QUERY) && !rayQuery)

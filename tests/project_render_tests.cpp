@@ -192,7 +192,9 @@ int main(int argc, char** argv)
               "ray tracing pipeline");
         Fails([] { renderer::ValidateProjectRequirements(8, false, true, true); },
               "acceleration structures");
-        Fails([] { renderer::ValidateProjectRequirements(16, true, true, true); },
+        Fails([] { renderer::ValidateProjectRequirements(16, false, true, true); },
+              "acceleration structures");
+        Fails([] { renderer::ValidateProjectRequirements(32, true, true, true); },
               "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);
         const auto source = std::filesystem::path(argv[3]);
@@ -223,6 +225,40 @@ RWTexture2D<float4> Output : register(u1);
 })";
             if (!shader)
                 throw std::runtime_error("Cannot write project ray query fixture");
+        }
+        {
+            std::ofstream shader(root / "project-ray-surface.hlsl", std::ios::binary);
+            shader << R"(#define RENDERLAB_RAY_QUERY_SURFACE
+#include "RaySurface.hlsli"
+RaytracingAccelerationStructure Scene : register(t0);
+#ifdef SPIRV
+[[vk::image_format("rgba32f")]]
+#endif
+RWTexture2D<float4> Output : register(u1);
+[numthreads(8,8,1)] void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height; Output.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    RayDesc ray; ray.Origin = float3(-2.7, 1.1, 5); ray.Direction = float3(0, 0, -1);
+    ray.TMin = .001; ray.TMax = 100;
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+    query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
+    while (query.Proceed()) {}
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+    {
+        Output[id.xy] = 0;
+        return;
+    }
+    bool unlit;
+    MaterialSurface surface = EvaluateRaySurfaceData(
+        query.CommittedInstanceID(), query.CommittedPrimitiveIndex(),
+        query.CommittedTriangleBarycentrics(), query.CommittedWorldToObject3x4(),
+        query.CommittedObjectToWorld3x4(), ray.Direction, unlit);
+    Output[id.xy] = float4(surface.baseColor.r, surface.metallic,
+                            surface.perceptualRoughness, unlit ? 0 : 1);
+})";
+            if (!shader)
+                throw std::runtime_error("Cannot write project ray surface fixture");
         }
         Logger logger(output / "project-render.log");
         rhi::DeviceOptions deviceOptions;
@@ -489,6 +525,24 @@ RWTexture2D<float4> Output : register(u0);
                                                             pass.name != "RayTracing.BuildTLAS";
                                                  }),
                             "Empty ray scene unexpectedly rendered an internal ray tracing pass");
+                    renderer.SelectPipeline("test.empty-surface", settings);
+                    renderer.ValidateOptions(settings);
+                    const auto surfaceFrame = renderer.Render(color, rhi::State::CopySource,
+                                                              nullptr, false, {}, settings);
+                    runtime->Wait(surfaceFrame.completion);
+                    std::memcpy(pixel.data(), surfaceFrame.sceneHdr->Map().data(), sizeof(pixel));
+                    Require(std::abs(pixel[0] - .7f) < .01f && std::abs(pixel[1] - 1.f) < .01f &&
+                                std::abs(pixel[2] - .08f) < .01f && pixel[3] == 1.f,
+                            "Empty project Ray Query surface did not match the material");
+                    Require(std::ranges::none_of(surfaceFrame.graphSnapshot->passes,
+                                                 [](const auto& pass)
+                                                 {
+                                                     return pass.live &&
+                                                            (pass.name == "Forward.Opaque" ||
+                                                             (pass.name.starts_with("RayTracing.") &&
+                                                              pass.name != "RayTracing.BuildTLAS"));
+                                                 }),
+                            "Empty surface project unexpectedly rendered an internal pipeline");
                     renderer.SelectPipeline("test.raytracing", settings);
                     renderer.ValidateOptions(settings);
                     const auto rayFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
@@ -675,10 +729,11 @@ RWTexture2D<float4> Output : register(u0);
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
                                         "test.blue", "test.deferred", "test.empty",
-                                        "test.empty-ray", "test.failure", "test.history",
-                                        "test.history-other", "test.history-unpublished",
-                                        "test.hot", "test.no-output", "test.pathtracing",
-                                        "test.raytracing", "test.state", "test.state-other"},
+                                        "test.empty-ray", "test.empty-surface", "test.failure",
+                                        "test.history", "test.history-other",
+                                        "test.history-unpublished", "test.hot", "test.no-output",
+                                        "test.pathtracing", "test.raytracing", "test.state",
+                                        "test.state-other"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});

@@ -8,9 +8,11 @@
 #include "rendergraph/graph.hpp"
 #include "shader/dxc_compiler.hpp"
 
+#include <array>
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <vector>
 
 namespace
 {
@@ -184,24 +186,28 @@ int32_t CheckRayScene(void* user, void* opaqueContext, char* error, uint32_t cap
         return 1;
     }
 }
-int32_t CheckEmptyRayScene(void*, void* opaqueContext, char* error, uint32_t capacity)
+int32_t CheckEmptyRayScene(void* user, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
     {
         auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
         const renderlab::renderer::ProjectRayScene scene(context.Frame());
-        if (!scene.HasAcceleration() || scene.HasSurfaces())
+        const bool surface = user != nullptr;
+        if (!scene.HasAcceleration() || scene.HasSurfaces() != surface)
             throw std::invalid_argument("Unexpected project ray scene resources");
         auto& graph = context.Graph();
         auto& runtime = context.Runtime();
         const auto pipeline = context.State<renderlab::rhi::Pipeline>(
-            "test.empty-ray.query",
+            surface ? "test.empty-ray.surface" : "test.empty-ray.query",
             [&]
             {
                 renderlab::shader::DxcCompiler compiler;
                 renderlab::shader::ProgramRequest request;
                 request.entry = {renderlab::rhi::ShaderStage::Compute,
-                                 context.Project().root / "project-ray-query.hlsl", "CSMain"};
+                                 context.Project().root / (surface ? "project-ray-surface.hlsl"
+                                                                   : "project-ray-query.hlsl"),
+                                 "CSMain"};
+                request.includeDirectories.push_back(context.Project().engine / "RenderLab");
                 request.target = context.ShaderTarget();
                 request.targetProfile = "cs_6_5";
                 if (request.target == renderlab::shader::Target::Spirv)
@@ -209,9 +215,17 @@ int32_t CheckEmptyRayScene(void*, void* opaqueContext, char* error, uint32_t cap
                 renderlab::rhi::PipelineDesc desc;
                 desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
                                                     compiler.Compile(request), "CSMain");
-                desc.layout =
-                    runtime.CreateLayout({{0, renderlab::rhi::BindingKind::AccelerationStructure},
-                                          {1, renderlab::rhi::BindingKind::StorageTexture}});
+                std::vector<renderlab::rhi::BindingDesc> bindings = {
+                    {0, renderlab::rhi::BindingKind::AccelerationStructure},
+                    {1, renderlab::rhi::BindingKind::StorageTexture}};
+                if (surface)
+                {
+                    for (uint32_t slot = 5; slot <= 9; ++slot)
+                        bindings.push_back({slot, renderlab::rhi::BindingKind::ReadOnlyBuffer});
+                    bindings.push_back({10, renderlab::rhi::BindingKind::SampledTexture});
+                    bindings.push_back({11, renderlab::rhi::BindingKind::Sampler});
+                }
+                desc.layout = runtime.CreateLayout(std::move(bindings));
                 return runtime.CreatePipeline(std::move(desc));
             });
         const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
@@ -223,12 +237,36 @@ int32_t CheckEmptyRayScene(void*, void* opaqueContext, char* error, uint32_t cap
             scene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
         const auto output = pass.WriteTexture("Project.EmptyRayOutput");
         const auto acceleration = scene.Acceleration();
+        std::array<renderlab::rendergraph::BufferHandle, 5> buffers{};
+        std::array<renderlab::renderer::BufferBinding, 5> bindings{};
+        renderlab::rendergraph::TextureHandle atlas{};
+        std::shared_ptr<renderlab::rhi::Sampler> sampler;
+        if (surface)
+        {
+            const auto surfaces = scene.SurfaceBuffers();
+            for (size_t i = 0; i < buffers.size(); ++i)
+            {
+                bindings[i] = surfaces[i];
+                buffers[i] =
+                    pass.ReadBuffer(bindings[i].buffer, bindings[i].use, bindings[i].range);
+            }
+            atlas = pass.ReadTexture(scene.SurfaceAtlas().texture);
+            sampler = scene.SurfaceSampler();
+        }
         pass.Execute(
             [=](renderlab::rendergraph::ComputeContext& command)
             {
                 command.Bind(pipeline);
                 command.BindAccelerationStructure(0, acceleration, storage);
                 command.BindTexture(1, output);
+                if (surface)
+                {
+                    for (size_t i = 0; i < buffers.size(); ++i)
+                        command.BindBuffer(bindings[i].slot, buffers[i], bindings[i].range.offset,
+                                           bindings[i].range.size, bindings[i].stride);
+                    command.BindTexture(10, atlas);
+                    command.BindSampler(11, sampler);
+                }
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
         context.SetOutput("Project.EmptyRayOutput");
@@ -375,12 +413,16 @@ int32_t BuildHot(void*, void* opaqueContext, char* error, uint32_t capacity)
     }
 }
 int pathSceneMarker = 0;
+int surfaceSceneMarker = 0;
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
      nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.empty-ray", RENDERLAB_PROJECT_EMPTY,
      CheckEmptyRayScene, nullptr,
      RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
+    {sizeof(rl_project_pipeline_builder_v1), "test.empty-surface", RENDERLAB_PROJECT_EMPTY,
+     CheckEmptyRayScene, &surfaceSceneMarker,
+     RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
     {sizeof(rl_project_pipeline_builder_v1), "test.no-output", RENDERLAB_PROJECT_EMPTY,
      MissingOutput, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.deferred", RENDERLAB_PROJECT_DEFERRED,
@@ -402,7 +444,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
      BuildState, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.hot", RENDERLAB_PROJECT_EMPTY, BuildHot,
      nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 12, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 13, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {
