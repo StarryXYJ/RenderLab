@@ -46,8 +46,9 @@ RectEmitter Light(uint index)
     light.normal = AreaLights[index * 5 + 3].xyz;
     return light;
 }
-bool Occluded(float3 origin, float3 direction, float distance)
+bool Occluded(float3 origin, float3 direction, float distance, inout uint rayCount)
 {
+    if (Options.w == 5) ++rayCount;
     RayDesc ray;
     ray.Origin = origin; ray.Direction = direction; ray.TMin = .001; ray.TMax = distance;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
@@ -72,14 +73,14 @@ float3 SampleHemisphere(float3 normal, float2 xi)
 }
 
 float3 SecondaryLighting(MaterialSurface surface, bool unlit, float3 hitPosition,
-                         float3 direction, inout uint state)
+                         float3 direction, inout uint state, inout uint rayCount)
 {
     float3 radiance = unlit ? surface.baseColor : surface.emission;
     if (!unlit)
     {
         float3 toLight = SafeNormalize(LightDirection.xyz);
         if (LightColor.w > 0 && dot(surface.normalWS, toLight) > 0 &&
-            !Occluded(hitPosition + surface.normalWS * .002, toLight, 10000))
+            !Occluded(hitPosition + surface.normalWS * .002, toLight, 10000, rayCount))
         {
             float3 diffuse, specular;
             EvaluateBRDFComponents(surface.baseColor, surface.metallic, surface.perceptualRoughness,
@@ -95,7 +96,7 @@ float3 SecondaryLighting(MaterialSurface surface, bool unlit, float3 hitPosition
             float3 origin = hitPosition + surface.normalWS * .002;
             float3 delta = sample.position - origin;
             float distance = length(delta);
-            if (distance <= .002 || Occluded(origin, delta / distance, distance - .001)) continue;
+            if (distance <= .002 || Occluded(origin, delta / distance, distance - .001, rayCount)) continue;
             float3 diffuse, specular;
             EvaluateBRDFComponents(surface.baseColor, surface.metallic, surface.perceptualRoughness,
                 surface.normalWS, -direction, sample.direction, diffuse, specular);
@@ -107,7 +108,8 @@ float3 SecondaryLighting(MaterialSurface surface, bool unlit, float3 hitPosition
 
 float3 Candidate(float3 position, float3 normal, float4 normalData, float4 material,
                  inout uint state, out float4 hit, out uint4 geometry,
-                 out float3 geometricNormal, out float3 secondaryRadiance, out float sourcePdf)
+                 out float3 geometricNormal, out float3 secondaryRadiance, out float sourcePdf,
+                 inout uint rayCount)
 {
     hit = 0;
     geometry = 0;
@@ -120,6 +122,7 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     RayDesc ray;
     ray.Origin = position + normal * .002; ray.Direction = direction;
     ray.TMin = .001; ray.TMax = 10000;
+    if (Options.w == 5) ++rayCount;
     RayQuery<RAY_FLAG_NONE> query;
     query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
     while (query.Proceed()) {}
@@ -150,7 +153,7 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     MaterialSurface surface = EvaluateRaySurfaceData(query.CommittedInstanceID(),
         query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
         query.CommittedWorldToObject3x4(), query.CommittedObjectToWorld3x4(), direction, unlit);
-    float3 radiance = SecondaryLighting(surface, unlit, hitPosition, direction, state);
+    float3 radiance = SecondaryLighting(surface, unlit, hitPosition, direction, state, rayCount);
     float3 diffuse, specular;
     EvaluateBRDFComponents(material.rgb, material.a, normalData.w, normal,
         SafeNormalize(Camera.xyz - position), direction, diffuse, specular);
@@ -161,7 +164,8 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
 }
 
 bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 position, float3 normal,
-                        float4 normalData, float4 material, inout uint state, out float acceptedRatio);
+                        float4 normalData, float4 material, inout uint state, out float acceptedRatio,
+                        inout uint rayCount);
 
 [numthreads(8, 8, 1)]
 void CSMain(uint3 id : SV_DispatchThreadID)
@@ -175,7 +179,8 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
     if (depth <= 1e-7 || normalData.w < 0)
     {
-        Output[id.xy] = Options.w > 1.5 ? 0 :
+        Output[id.xy] = Options.w == 5 ? float4(direct.rgb, 0) :
+                        Options.w > 1.5 ? 0 :
                         Options.w > 0 ? float4(0, Options.z, 0, 1) : direct;
         Reservoirs[pixel] = reservoir;
         return;
@@ -183,6 +188,13 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float2 ndc = float2((id.x + .5) * 2 / width - 1, 1 - (id.y + .5) * 2 / height);
     float4 position4 = mul(InverseViewProjection, float4(ndc, depth, 1));
     float3 position = position4.xyz / position4.w;
+    if (Options.w == 4)
+    {
+        Output[id.xy] = float4(position, 1);
+        Reservoirs[pixel] = reservoir;
+        return;
+    }
+    uint rayCount = 0;
     float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
     float3 normal = SafeNormalize(normalData.xyz);
     uint state = Hash(pixel + (uint)Options.y * 0x632be5ab);
@@ -199,7 +211,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         float3 geometricNormal, secondaryRadiance;
         float sourcePdf;
         float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry,
-                                        geometricNormal, secondaryRadiance, sourcePdf);
+                                        geometricNormal, secondaryRadiance, sourcePdf, rayCount);
         float selectionSample = Random(state);
         if (Mode.w > 0)
         {
@@ -244,7 +256,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
                     {
                         float ratio;
                         ReconnectCandidate(reservoir, donor, position, normal, normalData, material,
-                                           state, ratio);
+                                           state, ratio, rayCount);
                     }
                 }
             }
@@ -252,7 +264,13 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     }
     float3 indirect = Mode.w > 0 ? sum / candidateCount :
                       ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
+    if (Options.w == 5)
+    {
+        reservoir.secondaryRadiance.w = (float)rayCount;
+        Output[id.xy] = float4(direct.rgb + indirect, (float)rayCount);
+    }
     Reservoirs[pixel] = reservoir;
+    if (Options.w == 5) return;
     if (Options.w > 1.5)
         Output[id.xy] = reservoir.contribution.w > 0
             ? float4(length(asfloat(reservoir.metadata.yzw)), reservoir.weights.z,
@@ -264,7 +282,8 @@ void CSMain(uint3 id : SV_DispatchThreadID)
 }
 
 bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 position, float3 normal,
-                        float4 normalData, float4 material, inout uint state, out float acceptedRatio)
+                        float4 normalData, float4 material, inout uint state, out float acceptedRatio,
+                        inout uint rayCount)
 {
     acceptedRatio = 0;
     float3 sourceNormal = asfloat(donor.receiverNormal.xyz);
@@ -279,6 +298,7 @@ bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 positio
             {
                 RayDesc ray;
                 ray.Origin = origin; ray.Direction = direction; ray.TMin = .001; ray.TMax = distance + .005;
+                if (Options.w == 5) ++rayCount;
                 RayQuery<RAY_FLAG_NONE> query;
                 query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
                 while (query.Proceed()) {}
@@ -300,7 +320,7 @@ bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 positio
                         query.CommittedObjectToWorld3x4(), direction, unlit);
                     uint replay = donor.metadata.x;
                     float ignoredX = Random(replay), ignoredY = Random(replay);
-                    float3 radiance = SecondaryLighting(surface, unlit, donor.hit.xyz, direction, replay);
+                    float3 radiance = SecondaryLighting(surface, unlit, donor.hit.xyz, direction, replay, rayCount);
                     float3 diffuse, specular;
                     EvaluateBRDFComponents(material.rgb, material.a, normalData.w, normal,
                         SafeNormalize(Camera.xyz - position), direction, diffuse, specular);
@@ -346,9 +366,10 @@ void SpatialMain(uint3 id : SV_DispatchThreadID)
     float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
     if (depth <= 1e-7 || normalData.w < 0)
     {
-        Output[id.xy] = Options.w > 2.5 ? 0 : direct;
+        Output[id.xy] = Options.w == 5 ? float4(direct.rgb, 0) : Options.w > 2.5 ? 0 : direct;
         return;
     }
+    uint rayCount = Options.w == 5 ? (uint)current.secondaryRadiance.w : 0;
     float3 position = current.receiver.xyz;
     float3 normal = SafeNormalize(normalData.xyz);
     float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
@@ -371,9 +392,10 @@ void SpatialMain(uint3 id : SV_DispatchThreadID)
                        abs(normalData.w - neighborNormal.w) < .15;
         if (similar)
             accepted = ReconnectCandidate(current, donor, position, normal, normalData, material,
-                                          state, acceptedRatio);
+                                          state, acceptedRatio, rayCount);
     }
     float3 indirect = ReservoirEstimate(current, (uint)current.weights.y);
-    Output[id.xy] = Options.w > 2.5 ? float4(accepted ? 1 : 0, acceptedRatio, 0, 1)
-                                    : direct + float4(indirect, 0);
+    Output[id.xy] = Options.w == 5 ? float4(direct.rgb + indirect, (float)rayCount) :
+                    Options.w > 2.5 ? float4(accepted ? 1 : 0, acceptedRatio, 0, 1) :
+                    direct + float4(indirect, 0);
 }

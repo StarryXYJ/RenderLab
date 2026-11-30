@@ -23,30 +23,43 @@ namespace
 using namespace renderlab;
 constexpr uint32_t Width = 64, Height = 64;
 constexpr uint32_t TrialFrames = 16, ReferenceCandidates = 1024, PathFrames = 512;
-using Image = std::vector<std::array<float, 3>>;
-
 void Require(bool condition, const char* message)
 {
     if (!condition)
         throw std::runtime_error(message);
 }
 
-Image Read(const std::shared_ptr<rhi::Buffer>& buffer)
+using Pixel = std::array<float, 4>;
+using Image = std::vector<std::array<float, 3>>;
+
+std::vector<Pixel> ReadPixels(const std::shared_ptr<rhi::Buffer>& buffer, uint32_t width,
+                              uint32_t height)
 {
     Require(buffer != nullptr, "Missing linear HDR readback");
     const auto bytes = buffer->Map();
-    const auto pitch = rhi::TextureRowPitch(Width, rhi::Format::Rgba32Float);
-    Image result(Width * Height);
-    for (uint32_t y = 0; y < Height; ++y)
-        for (uint32_t x = 0; x < Width; ++x)
-        {
-            auto& rgb = result[y * Width + x];
-            std::memcpy(rgb.data(), bytes.data() + y * pitch + x * 4 * sizeof(float),
-                        rgb.size() * sizeof(float));
-            for (float channel : rgb)
-                Require(std::isfinite(channel) && channel >= -1e-5f, "Invalid linear HDR pixel");
-        }
+    const auto pitch = rhi::TextureRowPitch(width, rhi::Format::Rgba32Float);
+    std::vector<Pixel> result(width * height);
+    for (uint32_t y = 0; y < height; ++y)
+        std::memcpy(result.data() + y * width, bytes.data() + y * pitch, width * sizeof(Pixel));
     return result;
+}
+
+Image ReadRgb(const std::vector<Pixel>& pixels)
+{
+    Image result;
+    result.reserve(pixels.size());
+    for (const auto& pixel : pixels)
+    {
+        for (size_t c = 0; c < 3; ++c)
+            Require(std::isfinite(pixel[c]) && pixel[c] >= -1e-5f, "Invalid linear HDR pixel");
+        result.push_back({pixel[0], pixel[1], pixel[2]});
+    }
+    return result;
+}
+
+Image Read(const std::shared_ptr<rhi::Buffer>& buffer)
+{
+    return ReadRgb(ReadPixels(buffer, Width, Height));
 }
 
 void Accumulate(Image& sum, const Image& image, float scale)
@@ -232,13 +245,311 @@ void Measure(rhi::Runtime& runtime, shader::Target shaderTarget,
         std::cout << "Cornell rect radiance scaling, zero-radiance and occlusion checks passed\n";
     }
 }
+struct ViewSample
+{
+    Image radiance;
+    std::vector<Pixel> surfaces;
+    math::Mat4 view, projection;
+};
+
+bool NewlyVisible(const ViewSample& current, const ViewSample& previous, size_t i)
+{
+    const auto& pixel = current.surfaces[i];
+    if (pixel[3] == 0 || current.view.values == previous.view.values)
+        return false;
+    const math::Vec3 world{pixel[0], pixel[1], pixel[2]};
+    const auto currentInPrevious = math::Point(previous.view, world);
+    if (currentInPrevious.z >= 0)
+        return true;
+    const auto ndc =
+        math::Point(previous.projection, currentInPrevious) * (-1.f / currentInPrevious.z);
+    const auto x = int(std::floor((ndc.x + 1) * .5f * Width));
+    const auto y = int(std::floor((1 - ndc.y) * .5f * Height));
+    if (x < 0 || x >= int(Width) || y < 0 || y >= int(Height))
+        return true;
+    const auto& old = previous.surfaces[y * Width + x];
+    if (old[3] == 0)
+        return true;
+    const float previousZ = math::Point(previous.view, {old[0], old[1], old[2]}).z;
+    return previousZ - currentInPrevious.z > std::max(.05f, -.025f * currentInPrevious.z);
+}
+
+void SetView(scene::Scene& scene, const scene::Transform& start, uint32_t frame)
+{
+    scene.Get(scene.activeCamera).transform = start;
+    if (frame >= 24)
+        scene.MoveCamera({-.48f, .03f, .06f}, {1, -11, 0});
+    else if (frame >= 16)
+    {
+        const float step = static_cast<float>(frame - 15);
+        scene.MoveCamera({.035f * step, 0, 0}, {0, .65f * step, 0});
+    }
+}
+
+struct ReuseMetrics
+{
+    double mse = 0, luminance = 0, rays = 0, variation = 0;
+    double newlyVisibleSquaredError = 0;
+    size_t newlyVisibleCount = 0, frames = 0;
+    void Add(const std::vector<Pixel>& pixels, const Image& image, const ViewSample& view,
+             const ViewSample& previous, const Image& last)
+    {
+        const auto metrics = Compare(image, view.radiance);
+        mse += metrics.mse;
+        luminance += metrics.luminance;
+        for (size_t i = 0; i < pixels.size(); ++i)
+        {
+            rays += pixels[i][3];
+            if (NewlyVisible(view, previous, i))
+            {
+                ++newlyVisibleCount;
+                for (size_t c = 0; c < 3; ++c)
+                {
+                    const double error = double(image[i][c]) - view.radiance[i][c];
+                    newlyVisibleSquaredError += error * error;
+                }
+            }
+        }
+        variation += Compare(image, last).mse;
+        ++frames;
+    }
+    double Mse() const
+    {
+        return mse / frames;
+    }
+    double Rays() const
+    {
+        return rays / frames;
+    }
+    double NewlyVisibleRmse() const
+    {
+        return newlyVisibleCount == 0
+                   ? 0
+                   : std::sqrt(newlyVisibleSquaredError / (3 * newlyVisibleCount));
+    }
+};
+
+struct ReuseMode
+{
+    const char* label;
+    bool average, temporal, motion, spatial;
+    int32_t count = 4;
+};
+
+constexpr std::array<ReuseMode, 7> ReuseModes{{
+    {"average-4", true, false, false, false},
+    {"average-8", true, false, false, false, 8},
+    {"reservoir-4", false, false, false, false},
+    {"time-static", false, true, false, false},
+    {"time-motion", false, true, true, false},
+    {"spatial", false, false, false, true},
+    {"time-and-space", false, true, true, true},
+}};
+
+std::shared_ptr<renderer::ProjectSettings> ReuseSettings(const ReuseMode& mode)
+{
+    auto settings = std::make_shared<renderer::ProjectSettings>();
+    settings->version = 1;
+    settings->values = {
+        {"restirgi.indirect-only", true},         {"restirgi.candidate-average", mode.average},
+        {"restirgi.candidate-count", mode.count}, {"restirgi.temporal-reuse", mode.temporal},
+        {"restirgi.motion-preview", mode.motion}, {"restirgi.spatial-preview", mode.spatial}};
+    return settings;
+}
+
+void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
+                  const std::filesystem::path& project, const std::filesystem::path& shaders,
+                  const std::filesystem::path& output, std::string_view scene)
+{
+    constexpr uint32_t Frames = 32;
+    std::array<ViewSample, Frames> reference;
+    auto target = runtime.CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
+    auto state = rhi::State::Undefined;
+    const auto submit =
+        [&](renderer::SceneRenderer& source, const renderer::SceneRenderOptions& options)
+    {
+        const auto frame = source.Render(target, state, nullptr, false, {}, options);
+        state = rhi::State::CopySource;
+        runtime.Wait(frame.completion);
+        return ReadPixels(frame.sceneHdr, Width, Height);
+    };
+
+    {
+        renderer::SceneRenderer renderer(runtime, shaderTarget, project, shaders, scene);
+        auto& document = renderer.Document();
+        const auto start = document.Get(document.activeCamera).transform;
+        renderer::SceneRenderOptions gi;
+        renderer.SelectPipeline(renderer.ProjectDefaultPipeline(), gi);
+        gi.sceneHdrDiagnostics = true;
+        for (uint32_t frame = 0; frame < Frames; ++frame)
+        {
+            if ((frame > 0 && frame < 16) || frame > 24)
+            {
+                reference[frame] = reference[frame - 1];
+                continue;
+            }
+            SetView(document, start, frame);
+            auto& sample = reference[frame];
+            auto settings =
+                ReuseSettings({"reference", true, false, false, false, ReferenceCandidates});
+            sample.radiance.resize(Width * Height);
+            for (int seed = 10001; seed <= 10004; ++seed)
+            {
+                settings->values["restirgi.sample-seed"] = seed;
+                gi.projectSettings = settings;
+                Accumulate(sample.radiance, ReadRgb(submit(renderer, gi)), .25f);
+            }
+            settings->values["restirgi.surface-diagnostics"] = true;
+            sample.surfaces = submit(renderer, gi);
+            sample.view = renderer.LastSnapshot().view;
+            sample.projection = renderer.LastSnapshot().projection;
+            WritePfm(output / ("reference-" + std::to_string(frame) + ".pfm"), sample.radiance);
+        }
+    }
+
+    const std::array<const char*, 3> segments{"static", "motion", "cut"};
+    std::array<std::array<ReuseMetrics, 3>, ReuseModes.size()> measurements;
+    std::array<std::array<ReuseMetrics, Frames - 24>, ReuseModes.size()> cutPersistence;
+    for (size_t m = 0; m < ReuseModes.size(); ++m)
+    {
+        const auto& mode = ReuseModes[m];
+        renderer::SceneRenderer renderer(runtime, shaderTarget, project, shaders, scene);
+        auto& document = renderer.Document();
+        const auto start = document.Get(document.activeCamera).transform;
+        renderer::SceneRenderOptions gi;
+        renderer.SelectPipeline(renderer.ProjectDefaultPipeline(), gi);
+        gi.sceneHdrDiagnostics = true;
+        auto settings = ReuseSettings(mode);
+        settings->values["restirgi.ray-diagnostics"] = true;
+        gi.projectSettings = settings;
+        Image preceding;
+        for (uint32_t frame = 0; frame < Frames; ++frame)
+        {
+            SetView(document, start, frame);
+            const auto pixels = submit(renderer, gi);
+            const auto image = ReadRgb(pixels);
+            if (frame >= 4)
+                measurements[m][frame < 16   ? 0
+                                : frame < 24 ? 1
+                                             : 2]
+                    .Add(pixels, image, reference[frame], reference[frame - 1], preceding);
+            if (frame >= 24)
+                cutPersistence[m][frame - 24].Add(pixels, image, reference[frame], reference[23],
+                                                  preceding);
+            if (frame == 15 || frame == 23 || frame == 24 || frame == 31)
+                WritePfm(output / (std::string(mode.label) + "-" + std::to_string(frame) + ".pfm"),
+                         image);
+            preceding = image;
+        }
+    }
+
+    Require(measurements[0][0].newlyVisibleCount == 0, "Static view exposed new surfaces");
+    Require(measurements[3][0].Mse() < measurements[0][0].Mse(),
+            "Static temporal reuse no longer improves indirect light at equal ray count");
+    for (size_t segment = 0; segment < segments.size(); ++segment)
+    {
+        const auto& low = measurements[0][segment];
+        const auto& high = measurements[1][segment];
+        Require(low.Rays() > 0 && high.Rays() > low.Rays(), "Missing GI trace counters");
+        if (segment != 0)
+            Require(low.newlyVisibleCount > 0, "Motion test had no newly visible receiver");
+        for (size_t m = 0; m < ReuseModes.size(); ++m)
+        {
+            const auto& sample = measurements[m][segment];
+            const double weight =
+                std::clamp((sample.Rays() - low.Rays()) / (high.Rays() - low.Rays()), 0.0, 1.0);
+            const double baseline = std::lerp(low.Mse(), high.Mse(), weight);
+            std::cout << scene << ' ' << segments[segment] << ' ' << ReuseModes[m].label
+                      << " luminance=" << sample.luminance / sample.frames
+                      << " mse=" << sample.Mse() << " matched_baseline_mse=" << baseline
+                      << " frame_delta_mse=" << sample.variation / sample.frames
+                      << " ray_queries_per_frame=" << sample.Rays()
+                      << " newly_visible_pixels=" << sample.newlyVisibleCount
+                      << " newly_visible_rmse=" << sample.NewlyVisibleRmse() << '\n';
+        }
+    }
+    for (size_t m = 2; m < ReuseModes.size(); ++m)
+    {
+        uint32_t consecutive = 0, longest = 0;
+        for (uint32_t i = 0; i < Frames - 24; ++i)
+        {
+            const auto& low = cutPersistence[0][i];
+            const auto& high = cutPersistence[1][i];
+            const auto& sample = cutPersistence[m][i];
+            const double weight =
+                std::clamp((sample.Rays() - low.Rays()) / (high.Rays() - low.Rays()), 0.0, 1.0);
+            const double a = low.NewlyVisibleRmse(), b = high.NewlyVisibleRmse();
+            const double limit = 1.1 * std::sqrt(std::lerp(a * a, b * b, weight));
+            consecutive = sample.NewlyVisibleRmse() > limit ? consecutive + 1 : 0;
+            longest = std::max(longest, consecutive);
+        }
+        std::cout << scene << ' ' << ReuseModes[m].label
+                  << " post_cut_consecutive_frames_over_limit=" << longest << '\n';
+    }
+}
+
+void ProfileReuse(rhi::Device& device, shader::Target shaderTarget,
+                  const std::filesystem::path& project, const std::filesystem::path& shaders,
+                  std::string_view scene)
+{
+    constexpr uint32_t width = 640, height = 360, Warmup = 16, Samples = 48;
+    constexpr std::array<size_t, 5> Modes{0, 3, 4, 5, 6};
+    for (bool motion : {false, true})
+        for (size_t run = 0; run < 2; ++run)
+            for (size_t index = 0; index < Modes.size(); ++index)
+            {
+                const auto mode = ReuseModes[Modes[run == 0 ? index : Modes.size() - 1 - index]];
+                auto runtime = device.CreateRuntime();
+                runtime->SetAllocationBudget(2048ull * 1024 * 1024);
+                renderer::SceneRenderer renderer(*runtime, shaderTarget, project, shaders, scene);
+                auto& document = renderer.Document();
+                const auto start = document.Get(document.activeCamera).transform;
+                auto target =
+                    runtime->CreateTexture({width, height, rhi::Format::Rgba8Srgb, false, true});
+                auto state = rhi::State::Undefined;
+                renderer::SceneRenderOptions options;
+                renderer.SelectPipeline(renderer.ProjectDefaultPipeline(), options);
+                options.profile = true;
+                options.projectSettings = ReuseSettings(mode);
+                double indirect = 0, spatial = 0, total = 0;
+                for (uint32_t frame = 0; frame < Warmup + Samples; ++frame)
+                {
+                    SetView(document, start, motion ? 16 + (frame % 8) : 0);
+                    const auto result = renderer.Render(target, state, nullptr, false, {}, options);
+                    state = rhi::State::CopySource;
+                    runtime->Wait(result.completion);
+                    if (frame < Warmup)
+                        continue;
+                    const auto gpu = result.profile.Read(*runtime);
+                    Require(!gpu.empty(), "Missing GPU timings");
+                    for (const auto& pass : gpu)
+                    {
+                        total += pass.nanoseconds;
+                        if (pass.name == "ReSTIRGI.IndirectBaseline")
+                            indirect += pass.nanoseconds;
+                        else if (pass.name == "ReSTIRGI.SpatialPreview")
+                            spatial += pass.nanoseconds;
+                    }
+                }
+                Require(indirect > 0 && (!mode.spatial || spatial > 0), "Missing GI pass timings");
+                const double milliseconds = 1e-6 / Samples;
+                std::cout << scene << ' ' << (motion ? "motion" : "static") << ' ' << mode.label
+                          << " run=" << run + 1 << " pass_sum_ms=" << total * milliseconds
+                          << " indirect_ms=" << indirect * milliseconds
+                          << " spatial_ms=" << spatial * milliseconds
+                          << " tracked_peak_bytes=" << runtime->GetMemoryStats().highWater << '\n';
+            }
+}
 } // namespace
 
 int main(int argc, char** argv)
 {
     try
     {
-        Require(argc == 5, "Expected backend, project, shaders and output directory");
+        Require(argc == 5 || argc == 6, "Expected backend, project, shaders, output and mode");
+        const std::string_view mode = argc == 6 ? argv[5] : "reference";
+        Require(mode == "reference" || mode == "reuse" || mode == "performance",
+                "Unknown comparison mode");
         const std::string_view backend = argv[1];
         Require(backend == "dx12" || backend == "vulkan", "Unknown backend");
         const std::filesystem::path output(argv[4]);
@@ -247,19 +558,34 @@ int main(int argc, char** argv)
         renderlab::rhi::DeviceOptions options;
         options.backend =
             backend == "dx12" ? renderlab::rhi::Backend::Dx12 : renderlab::rhi::Backend::Vulkan;
-        options.validation = renderlab::rhi::ValidationMode::On;
+        options.validation = mode == "performance" ? renderlab::rhi::ValidationMode::Off
+                                                   : renderlab::rhi::ValidationMode::On;
         auto device = renderlab::rhi::CreateDevice(options, logger);
         const auto shaderTarget =
             backend == "dx12" ? renderlab::shader::Target::Dxil : renderlab::shader::Target::Spirv;
+        std::cout << std::setprecision(8);
+        if (mode == "performance")
+        {
+            for (std::string_view scene : {"CornellBox.scene", "LightStress.scene"})
+                ProfileReuse(*device, shaderTarget, argv[2], argv[3], scene);
+        }
+        else
         {
             auto runtime = device->CreateRuntime();
-            std::cout << std::setprecision(8);
             for (std::string_view scene : {"CornellBox.scene", "LightStress.scene"})
             {
                 const auto directory = output / std::filesystem::path(scene).stem();
-                std::filesystem::create_directories(directory / "average");
-                std::filesystem::create_directories(directory / "reservoir");
-                Measure(*runtime, shaderTarget, argv[2], argv[3], directory, scene);
+                if (mode == "reuse")
+                {
+                    std::filesystem::create_directories(directory);
+                    MeasureReuse(*runtime, shaderTarget, argv[2], argv[3], directory, scene);
+                }
+                else
+                {
+                    std::filesystem::create_directories(directory / "average");
+                    std::filesystem::create_directories(directory / "reservoir");
+                    Measure(*runtime, shaderTarget, argv[2], argv[3], directory, scene);
+                }
             }
         }
         device->Shutdown();

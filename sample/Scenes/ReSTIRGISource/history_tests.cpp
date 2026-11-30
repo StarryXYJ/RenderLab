@@ -159,6 +159,40 @@ int main(int argc, char** argv)
                 }
             Require(reused > 0 && rejected > 0, "Motion test needs reused and rejected pixels");
             std::cout << "Motion preview reused " << reused << ", rejected " << rejected << " pixels\n";
+            auto& document = renderer.Document();
+            auto& camera = document.Get(document.activeCamera).transform;
+            const auto committedView = camera;
+            document.MoveCamera({-.5f, 0, 0}, {0, -12, 0});
+            const auto motionSettings = settings.projectSettings;
+            settings.projectSettings = renderlab::renderer::ParseProjectSettings(
+                R"({"version":1,"values":{"restirgi.motion-preview":true,"restirgi.history-diagnostics":true,"restirgi.fail-before-submit":true}})");
+            failed = false;
+            try
+            {
+                (void)renderer.Render(target, state, nullptr, false, {}, settings);
+            }
+            catch (const std::exception& failure)
+            {
+                failed = std::string(failure.what()).find("intentional ReSTIR GI test failure") !=
+                         std::string::npos;
+            }
+            Require(failed, "Motion failure was not reported");
+            camera = committedView;
+            settings.projectSettings = motionSettings;
+            const auto recovered = renderer.Render(target, state, nullptr, false, {}, settings);
+            runtime->Wait(recovered.completion);
+            const auto recoveredPixels = recovered.sceneHdr->Map();
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    std::array<float, 2> before{}, after{};
+                    const auto offset = y * motionPitch + x * 4 * sizeof(float);
+                    std::memcpy(before.data(), motionPixels.data() + offset, sizeof(before));
+                    std::memcpy(after.data(), recoveredPixels.data() + offset, sizeof(after));
+                    if (before[0] > 0)
+                        Require(after[0] == std::min(before[0], 64.f) + 4 && after[1] == 1,
+                                "Failed motion frame replaced the last committed history");
+                }
             light->areaLight->radiance.x += .1f;
             render(4, 0);
             settings.projectSettings = renderlab::renderer::ParseProjectSettings(

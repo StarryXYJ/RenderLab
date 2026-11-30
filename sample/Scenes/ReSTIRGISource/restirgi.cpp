@@ -43,6 +43,7 @@ uint64_t HistoryRevision(const Parameters& parameters, bool temporalReuse,
     };
     append(parameters.mode[0]);
     append(temporalReuse);
+    append(parameters.options[3] == 4);
     if (parameters.mode[0] == 0)
     {
         append(parameters.inverseViewProjection);
@@ -153,7 +154,11 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
             if (seed >= 0)
                 parameters.options[1] = static_cast<float>(seed);
             parameters.options[3] =
-                context.Frame().projectSettings->GetBool("restirgi.spatial-diagnostics", false)
+                settings->GetBool("restirgi.ray-diagnostics", false)
+                    ? 5.f
+                : settings->GetBool("restirgi.surface-diagnostics", false)
+                    ? 4.f
+                : settings->GetBool("restirgi.spatial-diagnostics", false)
                     ? 3.f
                 : context.Frame().projectSettings->GetBool("restirgi.sample-diagnostics", false)
                     ? 2.f
@@ -275,7 +280,8 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const bool spatialPreview =
             context.Frame().projectSettings &&
             context.Frame().projectSettings->GetBool("restirgi.spatial-preview", false) &&
-            parameters.mode[3] == 0 && (parameters.options[3] == 0 || parameters.options[3] == 3);
+            parameters.mode[3] == 0 && parameters.options[3] != 4 &&
+            (parameters.options[3] == 0 || parameters.options[3] >= 3);
         if (spatialPreview)
         {
             const auto spatialProgram = context.State<renderlab::rhi::Pipeline>(

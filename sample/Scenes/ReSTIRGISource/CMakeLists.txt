@@ -49,6 +49,10 @@ if(BUILD_TESTING)
                 ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
                 "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirgi-reference-${backend}")
             set_tests_properties(gpu.${backend}.restirgi_reference PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
+            add_test(NAME gpu.${backend}.restirgi_reuse COMMAND restirgi_reference_tests
+                ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
+                "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirgi-reuse-${backend}" reuse)
+            set_tests_properties(gpu.${backend}.restirgi_reuse PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
         endforeach()
     endif()
 endif()
