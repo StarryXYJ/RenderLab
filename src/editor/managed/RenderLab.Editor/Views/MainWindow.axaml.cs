@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     private CancellationTokenSource? projectSwitch;
     private TaskCompletionSource? firstFrame;
     private string? expectedReloadPipelineId;
+    private ProjectSourceWatcher? sourceWatcher;
+    private string? watchedProject;
     private bool initialRecorded, projectReady;
     private readonly SmokeTest? smoke;
     private readonly ViewportBenchmark? benchmark;
@@ -39,6 +41,7 @@ public partial class MainWindow : Window
     private IDisposable? dragWatch;
     private readonly DispatcherTimer logStatusTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer observationTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer reloadTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     internal WorkbenchDockFactory Docks { get; private set; } = null!;
     internal RenderGraphViewModel GraphModel { get; private set; } = null!;
     internal ProfilerViewModel ProfilerModel { get; private set; } = null!;
@@ -72,7 +75,19 @@ public partial class MainWindow : Window
         this.logModel = logModel;
         this.logger = logger;
         logStatusTimer.Tick += (_, _) => UpdateLogStatus();
-        Opened += (_, _) => logStatusTimer.Start();
+        Opened += (_, _) => { logStatusTimer.Start(); reloadTimer.Start(); };
+        reloadTimer.Tick += async (_, _) =>
+        {
+            var watcher = sourceWatcher;
+            if (watcher?.TakeError() is { } error)
+            {
+                ReloadStatus.Text = "Source watcher error — see Log";
+                logger.LogWarning("Project source watcher: {Error}", error);
+            }
+            if (watcher is not null && watcher.Ready(TimeSpan.FromMilliseconds(750)) &&
+                projectSwitch is null && projectReady && viewportService?.DeviceSwitch.Busy == false)
+            { await ReloadProject(automatic: true); }
+        };
         observationTimer.Tick += (_, _) => { if (options?.Observation == "graph") { GraphModel.Refresh(); } else { ProfilerModel.Refresh(); } };
         Opened += (_, _) => { if (options?.Observation is "graph" or "readback") { observationTimer.Start(); } };
         Closing += (_, _) =>
@@ -86,6 +101,9 @@ public partial class MainWindow : Window
             dragWatch?.Dispose();
             logStatusTimer.Stop();
             observationTimer.Stop();
+            reloadTimer.Stop();
+            sourceWatcher?.Dispose();
+            sourceWatcher = null;
         };
         dragWatch = Dock.Avalonia.Controls.DockControl.IsDraggingDockProperty.Changed.AddClassHandler<Dock.Avalonia.Controls.DockControl>((control, args) => SetDragging(control.IsDraggingDock));
         AttachProject(startup.Value.Project);
@@ -138,6 +156,34 @@ public partial class MainWindow : Window
         viewportService.Failed += OnViewportFailure;
         RefreshScenes();
         RefreshMenus();
+        ConfigureSourceWatcher(project);
+    }
+
+    private void ConfigureSourceWatcher(string project)
+    {
+        var path = Path.GetFullPath(project);
+        if (string.Equals(path, watchedProject, StringComparison.OrdinalIgnoreCase)) { return; }
+        sourceWatcher?.Dispose();
+        sourceWatcher = null;
+        watchedProject = path;
+        ReloadStatus.Text = "";
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+            if (!document.RootElement.TryGetProperty("reload", out var reload) ||
+                !reload.TryGetProperty("watch", out _)) { return; }
+            var plan = ProjectReloadPlan.Load(path);
+            if (plan.WatchDirectories.Length != 0)
+            {
+                sourceWatcher = new ProjectSourceWatcher(plan.WatchDirectories);
+                logger?.LogInformation("Watching project C++ sources for automatic reload");
+            }
+        }
+        catch (Exception error)
+        {
+            ReloadStatus.Text = "Auto reload unavailable — see Log";
+            logger?.LogWarning(error, "Project source watching is unavailable");
+        }
     }
 
     private void RefreshScenes()
@@ -195,7 +241,9 @@ public partial class MainWindow : Window
         if (path is not null) { await SwitchProject(path); }
     }
 
-    private async void BuildAndReloadProject(object? sender, RoutedEventArgs args)
+    private async void BuildAndReloadProject(object? sender, RoutedEventArgs args) => await ReloadProject(automatic: false);
+
+    private async Task ReloadProject(bool automatic)
     {
         if (projectSwitch is not null || closingWindow || projectSession is null ||
             viewportService is null || options is null) { return; }
@@ -205,9 +253,17 @@ public partial class MainWindow : Window
         var scene = viewportService.SceneId;
         var device = viewportService.DeviceSwitch.Current;
         var pipelineId = viewportService.AppliedPipelineId;
+        var watcher = sourceWatcher;
+        var sourceRevision = watcher?.BeginBuild() ?? 0;
         ProjectReloadPlan plan;
         try { plan = ProjectReloadPlan.Load(project); }
-        catch (Exception error) { await ShowProjectError("Cannot reload project", error.Message); return; }
+        catch (Exception error)
+        {
+            ReloadStatus.Text = "Reload configuration error — see Log";
+            logger?.LogWarning(error, "Cannot load project reload configuration");
+            if (!automatic) { await ShowProjectError("Cannot reload project", error.Message); }
+            return;
+        }
         projectSwitch = new CancellationTokenSource();
         var token = projectSwitch.Token;
         FileMenu.IsEnabled = false;
@@ -217,20 +273,29 @@ public partial class MainWindow : Window
         try
         {
             staging = Directory.CreateTempSubdirectory("renderlab-project-reload-").FullName;
+            ReloadStatus.Text = "Building project…";
             logger?.LogInformation("Building project reload candidates in {Directory}", staging);
             await ProjectReload.BuildAsync(plan, staging, token);
+            if (watcher?.ChangedSince(sourceRevision) == true)
+            {
+                ReloadStatus.Text = "Sources changed; rebuilding…";
+                logger?.LogInformation("Project sources changed during build; discarding candidate and rebuilding");
+                return;
+            }
             expectedReloadPipelineId = pipelineId;
             var result = await ProjectReload.ActivateAsync(plan, staging, DetachProject,
                 cancellation => OpenProjectSession(project, device, cancellation, scene), token);
             if (result.Error is not null)
             {
+                ReloadStatus.Text = "Project reload failed — see Log";
                 logger?.LogWarning(result.Error, "Project reload failed; restored={Restored}", result.Restored);
                 if (result.RollbackError is not null)
                 {
                     preserveStaging = true;
                     logger?.LogError(result.RollbackError, "Project reload rollback failed; backups retained at {Directory}", staging);
                 }
-                if (!closingWindow && result.Error is not OperationCanceledException)
+                if (!closingWindow && (!automatic || result.RollbackError is not null) &&
+                    result.Error is not OperationCanceledException)
                 {
                     var message = result.Error.Message;
                     if (result.Restored) { message += "\n\nPrevious project reopened."; }
@@ -239,13 +304,14 @@ public partial class MainWindow : Window
                     await ShowProjectError("Cannot reload project", message);
                 }
             }
-            else { logger?.LogInformation("Project reloaded after successful first frame"); }
+            else { ReloadStatus.Text = "Project reloaded"; logger?.LogInformation("Project reloaded after successful first frame"); }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
         {
+            ReloadStatus.Text = "Project build failed — see Log";
             logger?.LogWarning(error, "Project build or reload failed");
-            if (!closingWindow)
+            if (!closingWindow && !automatic)
             {
                 var message = error.Message;
                 if (message.Length > 2000) { message = "Project build failed. Last output:\n" + message[^2000..] + "\n\nSee Log for more output."; }

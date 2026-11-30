@@ -7,6 +7,7 @@ namespace RenderLab.Editor.Services;
 internal sealed record ReloadArtifact(string Candidate, string Module);
 internal sealed record ProjectReloadPlan(string Root, string Command, string[] Arguments, ReloadArtifact[] Artifacts)
 {
+    internal string[] WatchDirectories { get; init; } = [];
     internal static ProjectReloadPlan Load(string project)
     {
         var root = Path.GetDirectoryName(Path.GetFullPath(project))!;
@@ -34,7 +35,12 @@ internal sealed record ProjectReloadPlan(string Root, string Command, string[] A
             artifacts.Select(item => item.Module).Distinct(StringComparer.OrdinalIgnoreCase).Count() != artifacts.Length ||
             artifacts.Select(item => item.Candidate).Distinct(StringComparer.OrdinalIgnoreCase).Count() != artifacts.Length)
         { throw new InvalidDataException("Reload artifacts must be nonempty and unique."); }
-        return new(root, command, args, artifacts);
+        var watch = reload.TryGetProperty("watch", out var watchJson)
+            ? watchJson.EnumerateArray().Select(value => ResolveInside(root, value.GetString()!)).ToArray()
+            : [];
+        if (watch.Length > 16 || watch.Distinct(StringComparer.OrdinalIgnoreCase).Count() != watch.Length)
+        { throw new InvalidDataException("Reload watch directories must be unique and limited to 16."); }
+        return new(root, command, args, artifacts) { WatchDirectories = watch };
     }
 
     internal static string ResolveInside(string root, string relative)

@@ -63,9 +63,10 @@
         </Border>
         <dock:DockControl x:Name="Workbench" Grid.Row="2" Background="{DynamicResource WorkbenchBackground}" />
         <Border Grid.Row="3" Background="#252525" BorderBrush="{DynamicResource WorkbenchBorder}" BorderThickness="0,1,0,0" Padding="10,2">
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid ColumnDefinitions="*,Auto,Auto">
                 <TextBlock Classes="muted" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
-                <Button x:Name="LogStatus" Grid.Column="1" Content="Log" Click="OpenLog" Padding="8,2" MinHeight="22" Background="Transparent" BorderThickness="0" />
+                <TextBlock x:Name="ReloadStatus" Grid.Column="1" Classes="muted" Margin="8,0" VerticalAlignment="Center" />
+                <Button x:Name="LogStatus" Grid.Column="2" Content="Log" Click="OpenLog" Padding="8,2" MinHeight="22" Background="Transparent" BorderThickness="0" />
             </Grid>
         </Border>
     </Grid>
