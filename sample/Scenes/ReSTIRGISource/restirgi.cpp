@@ -126,7 +126,8 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                               static_cast<float>((*sequence)++), 0, 0};
         if (context.Frame().projectSettings)
             parameters.options[3] =
-                context.Frame().projectSettings->GetBool("restirgi.history-diagnostics", false)
+                context.Frame().projectSettings->GetBool("restirgi.sample-diagnostics", false) ? 2.f
+                : context.Frame().projectSettings->GetBool("restirgi.history-diagnostics", false)
                     ? 1.f
                     : 0.f;
         if (snapshot.areaLights.size() > 2)
@@ -143,7 +144,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                                                 light.radiance.z, 0};
         }
         const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
-        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 96;
+        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 128;
         const auto history = context.History().AcquireBuffer(
             "restirgi.temporal", "reservoirs",
             {reservoirBytes, renderlab::rhi::Memory::Device, "", true},
@@ -160,17 +161,17 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         if (!history.previousValid)
         {
             auto zeros =
-                runtime.CreateBuffer({96, renderlab::rhi::Memory::Upload, "ReSTIRGI.Empty"});
-            std::memset(zeros->Map().data(), 0, 96);
+                runtime.CreateBuffer({128, renderlab::rhi::Memory::Upload, "ReSTIRGI.Empty"});
+            std::memset(zeros->Map().data(), 0, 128);
             const auto source = graph.ImportBuffer("ReSTIRGI.EmptyUpload", zeros,
                                                    {renderlab::rhi::State::HostWrite, true});
             auto empty = graph.CreateBuffer("ReSTIRGI.Empty",
-                                            {96, renderlab::rhi::Memory::Device, "", true});
+                                            {128, renderlab::rhi::Memory::Device, "", true});
             auto clear = graph.AddCopyPass("ReSTIRGI.EmptyHistory");
             clear.ReadBuffer(source);
             empty = clear.WriteBuffer(empty);
             clear.Execute([=](renderlab::rendergraph::CopyContext& command)
-                          { command.Copy(source, empty, 96); });
+                          { command.Copy(source, empty, 128); });
             previous = empty;
         }
         auto pass = graph.AddComputePass("ReSTIRGI.IndirectBaseline");
@@ -212,9 +213,9 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 command.BindSampler(11, sampler);
                 command.BindTexture(12, output);
                 command.BindTexture(13, direct);
-                command.BindBuffer(14, reservoirs, 0, reservoirBytes, 96);
+                command.BindBuffer(14, reservoirs, 0, reservoirBytes, 128);
                 command.BindBuffer(15, previousReservoirs, 0,
-                                   history.previousValid ? reservoirBytes : 96, 96);
+                                   history.previousValid ? reservoirBytes : 128, 128);
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
         context.History().Publish(reservoirs);

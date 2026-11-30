@@ -67,10 +67,14 @@ float3 SampleHemisphere(float3 normal, float2 xi)
 }
 
 float3 Candidate(float3 position, float3 normal, float4 normalData, float4 material,
-                 inout uint state, out float4 hit, out uint4 geometry)
+                 inout uint state, out float4 hit, out uint4 geometry,
+                 out float3 geometricNormal, out float3 secondaryRadiance, out float sourcePdf)
 {
     hit = 0;
     geometry = 0;
+    geometricNormal = 0;
+    secondaryRadiance = 0;
+    sourcePdf = 0;
     float2 xi = float2(Random(state), Random(state));
     float3 direction = SampleHemisphere(normal, xi);
     RayDesc ray;
@@ -91,6 +95,17 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     hit = float4(hitPosition, hitDistance);
     geometry = uint4(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(),
                      asuint(query.CommittedTriangleBarycentrics()));
+    RayInstanceData hitInstance = RayInstances[geometry.x];
+    RayMeshData hitMesh = RayMeshes[hitInstance.mesh];
+    uint first = hitMesh.indexOffset + geometry.y * 3;
+    uint3 vertices = uint3(RayIndices[first], RayIndices[first + 1], RayIndices[first + 2]) +
+                     hitMesh.vertexOffset;
+    float3 p0 = RayVertices[vertices.x].positionNormalX.xyz;
+    float3 p1 = RayVertices[vertices.y].positionNormalX.xyz;
+    float3 p2 = RayVertices[vertices.z].positionNormalX.xyz;
+    float3x4 objectToWorld = query.CommittedObjectToWorld3x4();
+    geometricNormal = SafeNormalize(cross(mul(objectToWorld, float4(p1 - p0, 0)),
+                                          mul(objectToWorld, float4(p2 - p0, 0))));
     bool unlit;
     MaterialSurface surface = EvaluateRaySurfaceData(query.CommittedInstanceID(),
         query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
@@ -127,6 +142,8 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     EvaluateBRDFComponents(material.rgb, material.a, normalData.w, normal,
         SafeNormalize(Camera.xyz - position), direction, diffuse, specular);
     float cosine = saturate(dot(normal, direction));
+    secondaryRadiance = radiance;
+    sourcePdf = cosine / RenderLabPi;
     return cosine > 0 ? radiance * diffuse * (RenderLabPi / cosine) : 0;
 }
 
@@ -141,7 +158,8 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float depth = Depth.Load(int3(id.xy, 0));
     if (depth <= 1e-7)
     {
-        Output[id.xy] = Options.w > 0 ? float4(0, Options.z, 0, 1) : direct;
+        Output[id.xy] = Options.w > 1.5 ? 0 :
+                        Options.w > 0 ? float4(0, Options.z, 0, 1) : direct;
         Reservoirs[pixel] = reservoir;
         return;
     }
@@ -153,21 +171,36 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float3 normal = SafeNormalize(normalData.xyz);
     uint state = Hash(pixel + (uint)Options.y * 0x632be5ab);
     reservoir.receiver = float4(position, depth);
+    reservoir.receiverNormal = uint4(asuint(normal), 0);
     const uint candidateCount = 4;
     [loop] for (uint i = 0; i < candidateCount; ++i)
     {
         uint seed = state;
         float4 hit;
         uint4 geometry;
-        float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry);
+        float3 geometricNormal, secondaryRadiance;
+        float sourcePdf;
+        float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry,
+                                        geometricNormal, secondaryRadiance, sourcePdf);
         float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
-        ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, Random(state));
+        if (ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, Random(state)))
+        {
+            reservoir.metadata.yzw = asuint(geometricNormal);
+            reservoir.secondaryRadiance = float4(secondaryRadiance, 0);
+            reservoir.weights.z = sourcePdf;
+        }
     }
     reservoir.weights.y = candidateCount;
     if (Options.z > 0)
         ReservoirMergeSameReceiver(reservoir, PreviousReservoirs[pixel], Random(state));
     float3 indirect = ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
     Reservoirs[pixel] = reservoir;
-    Output[id.xy] = Options.w > 0 ? float4(reservoir.weights.y, Options.z, 0, 1)
-                                 : direct + float4(indirect, 0);
+    if (Options.w > 1.5)
+        Output[id.xy] = reservoir.contribution.w > 0
+            ? float4(length(asfloat(reservoir.metadata.yzw)), reservoir.weights.z,
+                     dot(reservoir.secondaryRadiance.xyz, float3(.2126, .7152, .0722)), 1)
+            : 0;
+    else
+        Output[id.xy] = Options.w > 0 ? float4(reservoir.weights.y, Options.z, 0, 1)
+                                     : direct + float4(indirect, 0);
 }

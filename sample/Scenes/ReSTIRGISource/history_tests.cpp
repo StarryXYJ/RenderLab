@@ -131,6 +131,29 @@ int main(int argc, char** argv)
                 {width, height, renderlab::rhi::Format::Rgba8Srgb, false, true});
             state = renderlab::rhi::State::Undefined;
             render(4, 0);
+            settings.projectSettings = renderlab::renderer::ParseProjectSettings(
+                R"({"version":1,"values":{"restirgi.sample-diagnostics":true}})");
+            const auto sampleOutput = renderer.Render(target, state, nullptr, false, {}, settings);
+            runtime->Wait(sampleOutput.completion);
+            const auto samplePixels = sampleOutput.sceneHdr->Map();
+            const auto samplePitch =
+                renderlab::rhi::TextureRowPitch(width, renderlab::rhi::Format::Rgba32Float);
+            size_t validSamples = 0;
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    std::array<float, 4> pixel{};
+                    std::memcpy(pixel.data(),
+                                samplePixels.data() + y * samplePitch + x * sizeof(pixel),
+                                sizeof(pixel));
+                    if (pixel[3] == 0)
+                        continue;
+                    ++validSamples;
+                    Require(std::abs(pixel[0] - 1.f) < .001f && pixel[1] > 0 && pixel[1] <= .319f &&
+                                std::isfinite(pixel[2]) && pixel[2] > 0,
+                            "Invalid stored secondary normal, PDF or radiance");
+                }
+            Require(validSamples > 0, "No valid secondary sample in diagnostic");
             runtime->WaitIdle();
         }
         device->Shutdown();

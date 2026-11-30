@@ -8,15 +8,17 @@ struct Reservoir
     float4 weights;
     uint4 geometry;
     uint4 metadata;
+    float4 secondaryRadiance;
+    uint4 receiverNormal;
 };
 
 // contribution already includes the proposal PDF; target is a positive scalar proxy.
-void ReservoirUpdate(inout Reservoir reservoir, float3 contribution, float target,
+bool ReservoirUpdate(inout Reservoir reservoir, float3 contribution, float target,
                      float4 hit, uint4 geometry, uint seed, float random)
 {
-    if (!all(isfinite(contribution)) || !(target > 0) || !isfinite(target)) return;
+    if (!all(isfinite(contribution)) || !(target > 0) || !isfinite(target)) return false;
     float total = reservoir.weights.x + target;
-    if (!isfinite(total)) return;
+    if (!isfinite(total)) return false;
     reservoir.weights.x = total;
     if (random * total < target)
     {
@@ -24,7 +26,9 @@ void ReservoirUpdate(inout Reservoir reservoir, float3 contribution, float targe
         reservoir.geometry = geometry;
         reservoir.contribution = float4(contribution, target);
         reservoir.metadata.x = seed;
+        return true;
     }
+    return false;
 }
 
 float3 ReservoirEstimate(Reservoir reservoir, uint candidateCount)
@@ -55,6 +59,8 @@ void ReservoirMergeSameReceiver(inout Reservoir current, Reservoir previous, flo
         current.geometry = previous.geometry;
         current.contribution = previous.contribution;
         current.metadata = previous.metadata;
+        current.secondaryRadiance = previous.secondaryRadiance;
+        current.weights.z = previous.weights.z;
     }
     current.weights.x = total;
     current.weights.y += cappedCount;
