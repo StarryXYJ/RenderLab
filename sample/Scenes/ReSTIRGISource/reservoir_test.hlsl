@@ -1,4 +1,5 @@
 #include "reservoir.hlsli"
+#include "reconnection.hlsli"
 RWStructuredBuffer<float4> Results : register(u0);
 uint Hash(uint x)
 {
@@ -14,6 +15,15 @@ float Random(inout uint state)
 void CSMain(uint3 id : SV_DispatchThreadID)
 {
     Reservoir reservoir = (Reservoir)0;
+    if (id.x == 65528)
+    {
+        float3 source = float3(0, 0, 0), destination = float3(0, 0, 1);
+        float3 secondary = float3(0, 0, 2), normal = float3(0, 0, 1);
+        Results[id.x] = float4(ReconnectionDensityRatio(source, destination, secondary, normal, .5, .5),
+                               ReconnectionDensityRatio(source, secondary, secondary, normal, .5, .5),
+                               ReconnectionDensityRatio(source, destination, secondary, normal, 0, .5), 0);
+        return;
+    }
     if (id.x >= 65529 && id.x <= 65531)
     {
         ReservoirUpdate(reservoir, float3(1, 0, 0), 1, 0, 0, 1, 0);

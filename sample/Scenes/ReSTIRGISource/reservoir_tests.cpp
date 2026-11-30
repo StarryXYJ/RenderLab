@@ -68,7 +68,7 @@ int main(int argc, char** argv)
             runtime->Wait(submission.completion);
             const auto mapped = readback->Map();
             std::array<double, 3> sums{}, frequencies{};
-            constexpr uint32_t statisticalCount = count - 7;
+            constexpr uint32_t statisticalCount = count - 8;
             for (uint32_t i = 0; i < statisticalCount; ++i)
             {
                 std::array<float, 4> sample{};
@@ -89,18 +89,19 @@ int main(int argc, char** argv)
                     std::abs(frequencies[c] - expected[c]) > .006)
                     throw std::runtime_error("Reservoir estimate or selection frequency mismatch");
             }
-            std::array<std::array<float, 4>, 7> edge{};
+            std::array<std::array<float, 4>, 8> edge{};
             std::memcpy(edge.data(), mapped.data() + statisticalCount * sizeof(edge[0]),
                         sizeof(edge));
-            if (std::abs(edge[0][0] - 33.f / (68.f * 500.f)) > 1e-6f || edge[0][1] != 68.f ||
-                std::abs(edge[0][2] - 33.f) > 1e-5f || edge[0][3] != 2.f ||
-                std::abs(edge[1][0] - 1.f / 12.f) > 1e-6f || edge[1][1] != 12.f ||
-                edge[1][2] != 1.f || edge[1][3] != 1.f || std::abs(edge[2][0] - .125f) > 1e-6f ||
-                edge[2][1] != 12.f || edge[2][2] != 3.f || edge[2][3] != 2.f ||
-                std::abs(edge[3][0] - 1.f) > 1e-5f || edge[3][1] != 3.f ||
-                edge[4] != std::array<float, 4>{} || edge[6] != std::array<float, 4>{} ||
-                std::abs(edge[5][0] - 1.f) > 1e-5f || edge[5][1] != 4.f ||
-                std::abs(double(edge[5][2]) / 3e38 - 1.) > 1e-5)
+            if (std::abs(edge[0][0] - 4.f) > 1e-5f || edge[0][1] != 0 || edge[0][2] != 0 ||
+                std::abs(edge[1][0] - 33.f / (68.f * 500.f)) > 1e-6f || edge[1][1] != 68.f ||
+                std::abs(edge[1][2] - 33.f) > 1e-5f || edge[1][3] != 2.f ||
+                std::abs(edge[2][0] - 1.f / 12.f) > 1e-6f || edge[2][1] != 12.f ||
+                edge[2][2] != 1.f || edge[2][3] != 1.f || std::abs(edge[3][0] - .125f) > 1e-6f ||
+                edge[3][1] != 12.f || edge[3][2] != 3.f || edge[3][3] != 2.f ||
+                std::abs(edge[4][0] - 1.f) > 1e-5f || edge[4][1] != 3.f ||
+                edge[5] != std::array<float, 4>{} || edge[7] != std::array<float, 4>{} ||
+                std::abs(edge[6][0] - 1.f) > 1e-5f || edge[6][1] != 4.f ||
+                std::abs(double(edge[6][2]) / 3e38 - 1.) > 1e-5)
             {
                 for (const auto& value : edge)
                     std::cerr << "Edge: " << value[0] << ", " << value[1] << ", " << value[2]
