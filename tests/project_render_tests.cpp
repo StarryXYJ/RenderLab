@@ -9,6 +9,7 @@
 #include "rendergraph/pool.hpp"
 #include "rhi/device.hpp"
 #include "rhi/runtime.hpp"
+#include "rhi/upload.hpp"
 #include "shader/hot_compute.hpp"
 
 #include <Windows.h>
@@ -367,9 +368,33 @@ RWTexture2D<float4> Output : register(u1);
                 settings.projectPipeline = "test.blue";
                 settings.sceneHdrDiagnostics = true;
                 settings.captureGraph = true;
+                renderer.SelectPipeline("renderlab.forward", settings);
+                const auto builtinForward =
+                    renderer.Render(color, rhi::State::Undefined, nullptr, false, {}, settings);
+                runtime->Wait(builtinForward.completion);
+                const auto builtinPixels = builtinForward.sceneHdr->Map();
+                const std::vector<std::byte> builtinCopy(builtinPixels.begin(),
+                                                         builtinPixels.end());
+                renderer.SelectPipeline("test.composed-forward", settings);
+                renderer.ValidateOptions(settings);
+                const auto composedForward =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(composedForward.completion);
+                const auto composedPixels = composedForward.sceneHdr->Map();
+                const auto pitch = rhi::TextureRowPitch(40, rhi::Format::Rgba32Float);
+                for (size_t row = 0; row < 40; ++row)
+                    Require(std::memcmp(builtinCopy.data() + row * pitch,
+                                        composedPixels.data() + row * pitch, 40 * 16) == 0,
+                            "Composed Forward HDR differs from builtin Forward");
+                for (const auto* name : {"MainLight.Shadow", "Forward.Opaque"})
+                    Require(std::ranges::any_of(composedForward.graphSnapshot->passes,
+                                                [name](const auto& pass)
+                                                { return pass.name == name && pass.live; }),
+                            "Composed Forward feature missing from graph");
+                renderer.SelectPipeline("test.blue", settings);
                 renderer.ValidateOptions(settings);
                 const auto frame =
-                    renderer.Render(color, rhi::State::Undefined, nullptr, false, {}, settings);
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
                 runtime->Wait(frame.completion);
                 Require(frame.sceneHdr && frame.graphSnapshot,
                         "Missing project graph or HDR readback");
@@ -534,14 +559,14 @@ RWTexture2D<float4> Output : register(u0);
                     Require(std::abs(pixel[0] - .7f) < .01f && std::abs(pixel[1] - 1.f) < .01f &&
                                 std::abs(pixel[2] - .08f) < .01f && pixel[3] == 1.f,
                             "Empty project Ray Query surface did not match the material");
-                    Require(std::ranges::none_of(surfaceFrame.graphSnapshot->passes,
-                                                 [](const auto& pass)
-                                                 {
-                                                     return pass.live &&
-                                                            (pass.name == "Forward.Opaque" ||
-                                                             (pass.name.starts_with("RayTracing.") &&
-                                                              pass.name != "RayTracing.BuildTLAS"));
-                                                 }),
+                    Require(std::ranges::none_of(
+                                surfaceFrame.graphSnapshot->passes,
+                                [](const auto& pass)
+                                {
+                                    return pass.live && (pass.name == "Forward.Opaque" ||
+                                                         (pass.name.starts_with("RayTracing.") &&
+                                                          pass.name != "RayTracing.BuildTLAS"));
+                                }),
                             "Empty surface project unexpectedly rendered an internal pipeline");
                     renderer.SelectPipeline("test.raytracing", settings);
                     renderer.ValidateOptions(settings);
@@ -728,9 +753,9 @@ RWTexture2D<float4> Output : register(u0);
                     Require(described.ProjectDefaultPipeline() == "test.blue" &&
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
-                                        "test.blue", "test.deferred", "test.empty",
-                                        "test.empty-ray", "test.empty-surface", "test.failure",
-                                        "test.history", "test.history-other",
+                                        "test.blue", "test.composed-forward", "test.deferred",
+                                        "test.empty", "test.empty-ray", "test.empty-surface",
+                                        "test.failure", "test.history", "test.history-other",
                                         "test.history-unpublished", "test.hot", "test.no-output",
                                         "test.pathtracing", "test.raytracing", "test.state",
                                         "test.state-other"},

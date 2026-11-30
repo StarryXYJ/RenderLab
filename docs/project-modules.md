@@ -63,11 +63,19 @@ Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项
 下文的 History。项目模块必须与宿主同构建，且不得将临时图句柄放进缓存。
 
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
-`CameraDepth` 和显示资源，尚未开放通用的可组合内置阶段；
+`CameraDepth` 和显示资源，尚未开放全部内置阶段所需的独立准备；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
 尚未接入 Editor 配置验证；设备与场景能力仍按所选基底验证。接口与模块继续要求同一构建的 C++ ABI；回调不得抛出
 异常，应以返回值和错误缓冲报告失败。`sample/Experiment/ExperimentSource/experiment.cpp` 的
 `example.empty` 示例使用空基底及项目设置，并可在 Editor 管线列表中选择。
+
+空基底项目可以链接 `renderlab_renderer`，创建 `CreatePipeline(PipelineType::Custom)`，
+显式加入现有 `ShadowFeature`、`AreaShadowFeature`、`OpaqueFeature` 和
+`TransparentFeature`，再以本帧 Graph 和 Frame 构图，输出 `CameraColor`。
+`example.composed-forward` 是完整示例；这些阶段与内置 Forward 使用同一实现。
+当前空基底沿用宿主的 Forward 帧准备，因此此例尚不代表准备工作已按各阶段独立请求；
+Deferred、混合光追和 Path Tracing 尚未通过空基底组合验收。依赖排序、图句柄和帧
+借用寿命仍遵循 `RenderPipeline` 和本页契约。
 
 项目 C++ 构图回调可包含 `renderer/project_history.hpp`，通过 `context.History()` 获取当前
 帧事务，按节点实例 ID 和资源 ID 调用 `AcquireTexture`。返回的 `previousValid` 为真时可

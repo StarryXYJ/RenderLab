@@ -1,4 +1,6 @@
+#include "renderer/forward.hpp"
 #include "renderer/frame.hpp"
+#include "renderer/pipeline.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
@@ -287,9 +289,35 @@ int32_t HistoryPipeline(void*, void* opaqueContext, char* error, uint32_t capaci
         return 1;
     }
 }
+int32_t ComposedForwardPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        using namespace renderlab::renderer;
+        auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
+        auto pipeline =
+            CreatePipeline(PipelineType::Custom)
+                .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
+                .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
+                .AddFeature(std::make_shared<OpaqueFeature>(), RenderStage::AfterOpaque)
+                .AddFeature(std::make_shared<TransparentFeature>(), RenderStage::AfterTransparent)
+                .Create();
+        pipeline.Build(context.Graph(), context.Frame());
+        context.SetOutput("CameraColor");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.empty", RENDERLAB_PROJECT_EMPTY,
      EmptyPipeline, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "example.composed-forward", RENDERLAB_PROJECT_EMPTY,
+     ComposedForwardPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.history", RENDERLAB_PROJECT_EMPTY,
      HistoryPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.compute", RENDERLAB_PROJECT_DEFERRED,
@@ -297,7 +325,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.rayquery", RENDERLAB_PROJECT_RAYTRACING,
      RayQueryPipeline, nullptr,
      RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 4, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 5, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
