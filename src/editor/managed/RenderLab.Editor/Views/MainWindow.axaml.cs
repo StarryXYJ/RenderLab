@@ -229,6 +229,51 @@ public partial class MainWindow : Window
         Docks = null!;
     }
 
+    private async void NewProject(object? sender, RoutedEventArgs args)
+    {
+        if (projectSwitch is not null || closingWindow) { return; }
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Create RenderLab project", SuggestedFileName = "NewProject.rlproject",
+            DefaultExtension = "rlproject",
+            FileTypeChoices = [new FilePickerFileType("RenderLab project") { Patterns = ["*.rlproject"] }]
+        });
+        var path = file?.TryGetLocalPath();
+        if (path is null || closingWindow || projectSwitch is not null) { return; }
+        try
+        {
+            ProjectCreation.CreateProject(path);
+            await SwitchProject(path);
+        }
+        catch (Exception error) { await ShowProjectError("Cannot create project", error.Message); }
+    }
+
+    private async void NewScene(object? sender, RoutedEventArgs args)
+    {
+        if (projectSwitch is not null || closingWindow || options is null || viewportService is null) { return; }
+        var project = options.Project;
+        try
+        {
+            var assets = ProjectCreation.AssetsDirectory(project);
+            var defaultDirectory = Path.Combine(assets, "Scenes");
+            Directory.CreateDirectory(defaultDirectory);
+            var folder = await StorageProvider.TryGetFolderFromPathAsync(new Uri(defaultDirectory));
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Create scene", SuggestedFileName = "NewScene.scene", DefaultExtension = "scene",
+                SuggestedStartLocation = folder,
+                FileTypeChoices = [new FilePickerFileType("RenderLab scene") { Patterns = ["*.scene"] }]
+            });
+            var path = file?.TryGetLocalPath();
+            if (path is null || closingWindow || projectSwitch is not null || options?.Project != project || viewportService is null) { return; }
+            var sceneId = ProjectCreation.CreateScene(assets, path);
+            viewportService.RefreshScenes();
+            RefreshScenes();
+            await SwitchScene(sceneId);
+        }
+        catch (Exception error) { if (!closingWindow) { await ShowProjectError("Cannot create scene", error.Message); } }
+    }
+
     private async void OpenProject(object? sender, RoutedEventArgs args)
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions

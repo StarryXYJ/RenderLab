@@ -502,7 +502,7 @@ cmake --preset windows-release
 
 有完整 NuGet 缓存的离线机器可以增加 `-OfflinePackageCache C:/你的目录/.nuget/packages`；恢复仍使用 locked mode。直接运行 dotnet 时在仓库根目录使用 `RenderLab.slnx` 作为构建入口；需要自定义原生路径时使用 `-p:NativeBuildDir=绝对路径`。构建脚本跳过本原型没有使用的 Avalonia 商业产品构建遥测，不修改用户全局设置。
 
-默认加载源码仓库的 `sample/Scenes/RenderLab.rlproject`，初始为 Deferred。运行中可通过 File / Open Project 选择 `.rlproject`，或从 File / Recent Projects 切换最近成功打开的项目；Scene / Open Scene 可选择项目 Assets 下已有场景；首次打开使用项目启动场景，普通运行恢复上次成功打开的场景。切换会重建视口，失败时尝试重开旧项目或场景。`--project` 可以指定其他项目，`--shaders` 可指定引擎 Shader 根目录；默认使用 exe 同目录的 shaders。点击原生视口后使用 WASD/QE、方向键或右键拖动。此宿主未打包示例项目，移出仓库运行时必须显式提供项目路径。
+默认加载源码仓库的 `sample/Scenes/RenderLab.rlproject`，初始为 Deferred。File / New Project 可在选定目录创建 `.rlproject`、`Assets/Scenes/Main.scene` 和对应资源元数据；目录中已有 `Assets` 或 `Library` 时不会覆盖。Scene / New Scene 默认从 `Assets/Scenes` 选择保存位置，也可选择当前项目 Assets 内其他目录；新场景带相机并在创建后打开。新项目使用内置管线，不自动生成项目 C++ 或 C# 代码。运行中可通过 File / Open Project 选择 `.rlproject`，或从 File / Recent Projects 切换最近成功打开的项目；Scene / Open Scene 可选择项目 Assets 下已有场景；首次打开使用项目启动场景，普通运行恢复上次成功打开的场景。切换会重建视口，失败时尝试重开旧项目或场景。`--project` 可以指定其他项目，`--shaders` 可指定引擎 Shader 根目录；默认使用 exe 同目录的 shaders。点击原生视口后使用 WASD/QE、方向键或右键拖动。此宿主未打包示例项目，移出仓库运行时必须显式提供项目路径。
 
 Cornell Box 风格 GI 场景可打开 `sample/Scenes/RenderLab.rlproject`，通过 Scene / Open Scene 选择 CornellBox，并将管线切为 Path Tracing；场景与限制见 [示例说明](../sample/Scenes/README.md#cornell-box)。
 

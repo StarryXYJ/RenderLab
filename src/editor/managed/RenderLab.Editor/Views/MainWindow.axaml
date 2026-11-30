@@ -10,6 +10,7 @@
             <Grid ColumnDefinitions="*,Auto" Margin="0,0,12,0">
                 <Menu Background="Transparent">
                     <MenuItem x:Name="FileMenu" Header="File">
+                        <MenuItem Header="New Project…" Click="NewProject" />
                         <MenuItem Header="Open Project…" Click="OpenProject" />
                         <MenuItem Header="Build and Reload Project" Click="BuildAndReloadProject" />
                         <MenuItem x:Name="RecentMenu" Header="Recent Projects" />
@@ -30,6 +31,7 @@
                         <MenuItem x:Name="RestoreLayoutMenu" Header="Restore saved layout" Click="RestoreLayout" />
                     </MenuItem>
                     <MenuItem x:Name="SceneActionsMenu" Header="Scene">
+                        <MenuItem Header="New Scene…" Click="NewScene" />
                         <MenuItem x:Name="OpenSceneMenu" Header="Open Scene" />
                         <Separator />
                         <MenuItem Header="Pause / Resume" Command="{Binding TogglePauseCommand}" />

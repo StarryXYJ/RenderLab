@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- 新建项目与场景 DONE（2026 年 11 月 30 日）：File/New Project 生成空项目与带相机的启动场景，Scene/New Scene 默认 `Assets/Scenes`，可选 Assets 内其他目录；拒绝覆盖已有场景、元数据或项目 Assets/Library。Release 托管测试 67/67，覆盖创建及原生场景目录；RTX 5060 Release 新项目默认场景 DX12 Forward、子目录场景 Vulkan Deferred 各一帧，关闭账本及验证错误为零。真实文件选择器操作与场景切换未实机验证；项目不自动生成 C++/C# 课题代码。
+
 - 示例目录清理 DONE（2026 年 11 月 30 日）：sample 仅保留 Scenes 与 Experiment；基准配置迁至 tools/benchmark/suites 并更新引用，七套配置的相对目标核对一致，脚本测试 16/16、DX12 PBR 基准短测通过。旧 m4 本机缓存与个人设置完整保留在 out/sample-m4-archive-20261130。
 
 - 示例目录收敛 DONE（2026 年 11 月 30 日）：`sample/Scenes` 和 `sample/Experiment` 各保留一个独立项目；默认项目集中七个场景，Player/Sandbox 支持场景路径或 UUID，旧固定场景清单仅作为构建目录中的测试夹具。Release CPU 契约 4/4、托管相关测试 22/22、基准脚本 16/16、双后端 Player/PBR/Surface 回归 6/6；PBR、Shadow、CornellBox、LightStress 的 DX12/Vulkan 单帧及实验项目 DX12 单帧均无验证错误，DX12 有清屏值性能警告。真实 Editor 场景切换、实验项目 Vulkan 和长期运行未验证；操作见 [示例](../sample/Scenes/README.md) 与 [手册](../manual/build.md#项目渲染模块示例)。

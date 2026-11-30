@@ -90,6 +90,8 @@ public sealed class NativeViewportService : IDisposable
         { Program.Logging?.Logger.Warning("Saved scene {SceneId} is no longer available; using start scene", saved); }
     }
 
+    internal void RefreshScenes() => Scenes = ProjectScenes.Load(options);
+
     internal nint Create(nint parent)
     {
         Dispatcher.UIThread.VerifyAccess();
