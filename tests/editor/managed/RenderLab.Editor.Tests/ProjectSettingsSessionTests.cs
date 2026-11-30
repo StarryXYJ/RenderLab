@@ -103,6 +103,42 @@ public class ProjectSettingsSessionTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Test]
+    public void MigrationValidatesResultsAndPreservesPersistedFilesUntilSaved()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "renderlab-migration-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = CreateProject(root, "first", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 4,
+                "RenderLab.Project.Fixture.MigratingDefinition");
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(project)!, "defaults.json"),
+                "{\"version\":2,\"values\":{\"fixture.count\":4}}");
+            var options = Options(project);
+            var directory = ProjectUserSettings.DirectoryFor(options);
+            Directory.CreateDirectory(directory);
+            var userFile = Path.Combine(directory, "project-settings.json");
+            const string old = "{\"version\":1,\"values\":{\"node.13.test.pipeline.4.near.v1.fixture.count\":7}}";
+            File.WriteAllText(userFile, old);
+            File.WriteAllText(Path.Combine(directory, "project-settings-preset.json"), old);
+            using (var session = new ProjectSettingsSession(options))
+            {
+                var json = session.Schema!.Serialize(session.Values!);
+                Assert.That(json, Does.Contain("\"node.13.test.pipeline.4.near.v2.fixture.count\": 7"));
+                Assert.That(File.ReadAllText(userFile), Is.EqualTo(old));
+                Assert.That(session.Schema.Serialize(session.LoadPreset()), Does.Contain("\"node.13.test.pipeline.4.near.v2.fixture.count\": 7"));
+                session.SaveApplied(json);
+                Assert.That(File.ReadAllText(userFile), Is.EqualTo(json));
+            }
+            File.WriteAllText(userFile, "bad");
+            using var invalid = new ProjectSettingsSession(options);
+            Assert.That(invalid.UserSettingsError, Is.Not.Null.And.Not.Empty);
+            Assert.That(invalid.Schema!.Serialize(invalid.Values!), Does.Contain("\"fixture.count\": 4"));
+            Assert.That(File.ReadAllText(userFile), Is.EqualTo("bad"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static EditorOptions Options(string project) => new("dx12", project, "shaders", "output",
         false, false, true, 1, 0, 0);
 

@@ -42,7 +42,7 @@ public sealed class ProjectSettingsSession : IDisposable
                 var userPath = Path.Combine(ProjectUserSettings.DirectoryFor(options), "project-settings.json");
                 if (File.Exists(userPath))
                 {
-                    try { Values = schema.Apply(Values, ReadLimited(userPath)); }
+                    try { Values = assembly.ApplyPersisted(Values, ReadLimited(userPath)); }
                     catch (Exception error)
                     {
                         UserSettingsError = error.Message;
@@ -73,7 +73,8 @@ public sealed class ProjectSettingsSession : IDisposable
 
     internal void SavePreset(string json) => Save("project-settings-preset.json", json);
 
-    internal string LoadPreset() => ReadLimited(Path.Combine(ProjectUserSettings.DirectoryFor(options), "project-settings-preset.json"));
+    internal object LoadPreset() => (assembly ?? throw new InvalidOperationException("Project settings are unavailable."))
+        .ApplyPersisted(Schema!.CreateDefaults(), ReadLimited(Path.Combine(ProjectUserSettings.DirectoryFor(options), "project-settings-preset.json")));
 
     private void Save(string name, string json)
     {

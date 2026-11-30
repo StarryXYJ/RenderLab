@@ -26,3 +26,17 @@ public sealed class NodeFixtureDefinition : IProjectSettingsDefinition, IProject
         new("test.pipeline", "far", "Far", new SettingsSchema<FixtureSettings>(1))
     ];
 }
+
+public sealed class MigratingDefinition : IProjectSettingsDefinition, IProjectSettingsMigration, IProjectNodeSettingsDefinition
+{
+    public IProjectSettingsSchema CreateSchema() => new SettingsSchema<FixtureSettings>(2);
+    public IEnumerable<NodeSettingsRegistration> CreateNodeSettings() =>
+        [new("test.pipeline", "near", "Near", new SettingsSchema<FixtureSettings>(2))];
+    public string? Migrate(string json) => json switch
+    {
+        "{\"version\":1,\"values\":{\"node.13.test.pipeline.4.near.v1.fixture.count\":7}}" =>
+            "{\"version\":2,\"values\":{\"node.13.test.pipeline.4.near.v2.fixture.count\":7}}",
+        "bad" => "{\"version\":2,\"values\":{\"fixture.count\":99}}",
+        _ => null
+    };
+}

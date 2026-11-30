@@ -117,7 +117,14 @@ C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使�
 目前不会自动发现 C++ 函数中的节点实例。相同实例 ID 的不同 schema 版本被拒绝，而不是
 静默使用默认值。Player 不运行 C# DTO，读取项目默认 JSON：新增节点时须同时更新或导出该
 文件。`sample/m4/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
-`example.empty` 管线中两个同类型实例的参数；场景覆盖和自动迁移仍未实现。
+`example.empty` 管线中两个同类型实例的参数；场景覆盖尚未实现。
+
+项目入口可选实现 `IProjectSettingsMigration.Migrate`。Editor 在个人设置或预设不能通过当前
+schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁移，否则返回当前 schema 的
+完整或部分快照（包括需要变更的节点实例字段 ID）。结果仍经过 schema 校验；失败时个人
+文件保留并使用项目默认值，预设加载失败也不修改现有值。迁移本身不写文件，只有用户提交的
+值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
+自行更新运行用的默认快照。
 
 模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 5，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 

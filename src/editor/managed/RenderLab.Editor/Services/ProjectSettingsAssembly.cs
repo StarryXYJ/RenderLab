@@ -9,11 +9,13 @@ internal sealed class ProjectSettingsAssembly : IDisposable
 {
     private ProjectLoadContext? context;
     internal IProjectSettingsSchema? Schema { get; private set; }
+    private IProjectSettingsMigration? migration;
 
-    private ProjectSettingsAssembly(ProjectLoadContext context, IProjectSettingsSchema schema)
+    private ProjectSettingsAssembly(ProjectLoadContext context, IProjectSettingsSchema schema, IProjectSettingsMigration? migration)
     {
         this.context = context;
         Schema = schema;
+        this.migration = migration;
     }
 
     internal static ProjectSettingsAssembly Load(string path, string entryType)
@@ -37,7 +39,7 @@ internal sealed class ProjectSettingsAssembly : IDisposable
             {
                 schema = new NodeSettingsSchema(schema, nodeDefinition.CreateNodeSettings());
             }
-            return new ProjectSettingsAssembly(context, schema);
+            return new ProjectSettingsAssembly(context, schema, definition as IProjectSettingsMigration);
         }
         catch
         {
@@ -46,9 +48,22 @@ internal sealed class ProjectSettingsAssembly : IDisposable
         }
     }
 
+    internal object ApplyPersisted(object baseline, string json)
+    {
+        var schema = Schema ?? throw new ObjectDisposedException(nameof(ProjectSettingsAssembly));
+        try { return schema.Apply(baseline, json); }
+        catch (Exception original) when (original is InvalidDataException or System.Text.Json.JsonException)
+        {
+            var converted = migration?.Migrate(json);
+            if (converted is null) { throw; }
+            return schema.Apply(baseline, converted);
+        }
+    }
+
     public void Dispose()
     {
         Schema = null;
+        migration = null;
         context?.Unload();
         context = null;
     }

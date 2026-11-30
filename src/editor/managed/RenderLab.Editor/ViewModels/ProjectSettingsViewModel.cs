@@ -93,7 +93,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
         if (!CanEdit || session.Schema is null) { return; }
         try
         {
-            var values = session.Schema.Apply(session.Schema.CreateDefaults(), session.LoadPreset());
+            var values = session.LoadPreset();
             Submit(session.Schema.Serialize(values), true);
             session.ReplaceValues(session.Schema.Serialize(values));
             NotifyTargets();

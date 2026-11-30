@@ -15,3 +15,10 @@ public interface IProjectSettingsSchema
     object Apply(object baseline, string json);
     string Serialize(object settings);
 }
+
+/// <summary>Optional conversion of a persisted snapshot rejected by the current schema.</summary>
+public interface IProjectSettingsMigration
+{
+    /// <summary>Return a current-schema snapshot, or null when this input cannot be migrated.</summary>
+    string? Migrate(string json);
+}
