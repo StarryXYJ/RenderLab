@@ -154,7 +154,8 @@ struct ProjectModules::Impl
                         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES |
                         RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
                         RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
-                        RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS;
+                        RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS |
+                        RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS;
                     if (source.requirements & ~knownRequirements)
                         throw std::invalid_argument("Unknown project pipeline requirement");
                     if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) &&
@@ -172,6 +173,12 @@ struct ProjectModules::Impl
                     if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) &&
                         !(source.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS))
                         throw std::invalid_argument("Reflection inputs require ray shadow inputs");
+                    if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) &&
+                        (source.base != RENDERLAB_PROJECT_EMPTY ||
+                         (source.requirements & (RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                                 RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+                                                 RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS))))
+                        throw std::invalid_argument("Path inputs require a compatible empty base");
                     ProjectPipeline pipeline{
                         Id(source.id), source.base, {}, source.build, source.user,
                         source.requirements};

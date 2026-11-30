@@ -228,6 +228,26 @@ int32_t BuildComposedRayTracing(void*, void* opaqueContext, char* error, uint32_
         return 1;
     }
 }
+int32_t BuildComposedPath(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        using namespace renderlab::renderer;
+        auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
+        auto pipeline = CreatePipeline(PipelineType::Custom)
+                            .AddFeature(std::make_shared<PathTracingFeature>())
+                            .Create();
+        pipeline.Build(context.Graph(), context.Frame());
+        context.SetOutput("PathTracing.DisplayRadiance");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 int32_t UseCameraOutput(void*, void* opaqueContext, char*, uint32_t)
 {
     static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext)
@@ -510,6 +530,8 @@ const rl_project_pipeline_builder_v1 builders[] = {
      BuildComposedRayTracing, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
          RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS},
+    {sizeof(rl_project_pipeline_builder_v1), "test.composed-path", RENDERLAB_PROJECT_EMPTY,
+     BuildComposedPath, nullptr, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "test.empty-ray", RENDERLAB_PROJECT_EMPTY,
      CheckEmptyRayScene, nullptr,
      RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
@@ -537,7 +559,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
      BuildState, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.hot", RENDERLAB_PROJECT_EMPTY, BuildHot,
      nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 16, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 17, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {

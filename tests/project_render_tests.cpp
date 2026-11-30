@@ -196,7 +196,7 @@ int main(int argc, char** argv)
               "acceleration structures");
         Fails([] { renderer::ValidateProjectRequirements(16, false, true, true); },
               "acceleration structures");
-        Fails([] { renderer::ValidateProjectRequirements(256, true, true, true); },
+        Fails([] { renderer::ValidateProjectRequirements(512, true, true, true); },
               "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);
         const auto source = std::filesystem::path(argv[3]);
@@ -599,6 +599,31 @@ RWTexture2D<float4> Output : register(u0);
                             "Project and builtin reflection histories were not isolated");
                     settings.environmentIntensity.reset();
                     settings.reflectionHistory = false;
+                    renderer.SelectPipeline("renderlab.pathtracing", settings);
+                    const auto builtinPath = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                             false, {}, settings);
+                    runtime->Wait(builtinPath.completion);
+                    const auto builtinPathPixels = builtinPath.sceneHdr->Map();
+                    const std::vector<std::byte> builtinPathCopy(builtinPathPixels.begin(),
+                                                                 builtinPathPixels.end());
+                    renderer.SelectPipeline("test.composed-path", settings);
+                    renderer.ValidateOptions(settings);
+                    const auto projectPath = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                             false, {}, settings);
+                    runtime->Wait(projectPath.completion);
+                    const auto projectPathPixels = projectPath.sceneHdr->Map();
+                    for (size_t row = 0; row < 40; ++row)
+                        Require(std::memcmp(builtinPathCopy.data() + row * rayPitch,
+                                            projectPathPixels.data() + row * rayPitch,
+                                            40 * 16) == 0,
+                                "Composed path tracing HDR differs from builtin");
+                    const auto projectPathSecond = renderer.Render(color, rhi::State::CopySource,
+                                                                   nullptr, false, {}, settings);
+                    runtime->Wait(projectPathSecond.completion);
+                    Require(builtinPath.reflectionSamples == 8 &&
+                                projectPath.reflectionSamples == 8 &&
+                                projectPathSecond.reflectionSamples == 16,
+                            "Project path tracing history was not isolated");
                     renderer.SelectPipeline("test.empty-ray", settings);
                     renderer.ValidateOptions(settings);
                     const auto sceneFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
@@ -877,12 +902,13 @@ RWTexture2D<float4> Output : register(u0);
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
                                         "test.blue", "test.composed-deferred",
-                                        "test.composed-forward", "test.composed-raytracing",
-                                        "test.deferred", "test.empty", "test.empty-ray",
-                                        "test.empty-surface", "test.failure", "test.history",
-                                        "test.history-other", "test.history-unpublished",
-                                        "test.hot", "test.no-output", "test.pathtracing",
-                                        "test.raytracing", "test.state", "test.state-other"},
+                                        "test.composed-forward", "test.composed-path",
+                                        "test.composed-raytracing", "test.deferred", "test.empty",
+                                        "test.empty-ray", "test.empty-surface", "test.failure",
+                                        "test.history", "test.history-other",
+                                        "test.history-unpublished", "test.hot", "test.no-output",
+                                        "test.pathtracing", "test.raytracing", "test.state",
+                                        "test.state-other"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});

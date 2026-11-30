@@ -1320,11 +1320,14 @@ const scene::Snapshot& SceneRenderer::LastSnapshot() const
 }
 void SceneRenderer::ValidateOptions(const SceneRenderOptions& options)
 {
+    bool projectPathInputs = false;
     if (!options.projectPipeline.empty())
     {
         if (!impl_->projectModules)
             throw std::invalid_argument("Project pipeline requires its modules");
         const auto& projectPipeline = impl_->projectModules->Pipeline(options.projectPipeline);
+        projectPathInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) != 0;
         ValidateProjectRequirements(
             projectPipeline.requirements, impl_->runtime.SupportsAccelerationStructures(),
             impl_->runtime.SupportsRayQuery(), impl_->runtime.SupportsRayTracingPipeline());
@@ -1338,7 +1341,7 @@ void SceneRenderer::ValidateOptions(const SceneRenderOptions& options)
         throw std::invalid_argument("Shadow diagnostics require the ray tracing pipeline");
     ValidatePipeline(options.pipeline);
     auto& self = *impl_;
-    if (options.pipeline == PipelineType::PathTracing &&
+    if ((options.pipeline == PipelineType::PathTracing || projectPathInputs) &&
         (options.submission != GeometrySubmission::Direct || options.reflectionDiagnostics ||
          (options.view != SceneView::Final && options.view != SceneView::Hdr)))
         throw std::invalid_argument(
@@ -1461,6 +1464,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     bool projectDeferredInputs = false;
     bool projectRayShadowInputs = false;
     bool projectReflectionInputs = false;
+    bool projectPathInputs = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1480,6 +1484,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) != 0;
         projectReflectionInputs =
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) != 0;
+        projectPathInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) != 0;
         projectSceneAcceleration =
             projectSceneSurfaces ||
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
@@ -1492,7 +1498,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         self.pool.Trim();
         self.memoryAlias = options.memoryAlias;
     }
-    const bool pathTracing = options.pipeline == PipelineType::PathTracing;
+    const bool pathTracing = options.pipeline == PipelineType::PathTracing || projectPathInputs;
     const bool rayTracing =
         options.pipeline == PipelineType::RayTracing || pathTracing || projectRayShadowInputs;
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)
@@ -2727,7 +2733,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                 {resource.slot, found->second, static_cast<uint32_t>(resource.scope)});
         }
     }
-    if (pathTracing)
+    if (options.pipeline == PipelineType::PathTracing)
         self.pathTracingPipeline.Build(graph, frame);
     else if (options.pipeline == PipelineType::RayTracing)
         self.rayTracingPipeline.Build(graph, frame);

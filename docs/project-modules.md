@@ -84,8 +84,14 @@ Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项
 Feature 所需输入。前者要求同时声明 Deferred 输入；后者要求同时声明阴影输入。
 标志隐含相关 Runtime 能力检查，不自动执行对应 Pass。
 `example.composed-raytracing` 从空基底组合这些 Feature；反射渐进历史按项目管线及视图
-隔离，切换管线不会将两套历史混用。当前组合仅允许空基底，Path Tracing 尚未通过
-空基底组合验收。依赖排序、图句柄和帧借用寿命仍遵循 `RenderPipeline` 和本页契约。
+隔离，切换管线不会将两套历史混用。当前组合仅允许空基底。
+
+空基底项目可声明 `RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS`，请求路径追踪的场景、
+着色和历史输入，再自行加入 `PathTracingFeature`；`example.composed-path` 是示例。
+该需求与 Deferred、混合光追输入不能同时使用，要求设备支持加速结构、Ray Query 和
+光追管线。路径累积按项目管线及视图隔离，成功提交后才发布。当前 `PathTracingFeature`
+内部仍组织完整的追踪、累积和显示 Pass，尚未拆成可独立组合的各阶段。依赖排序、图
+句柄和帧借用寿命仍遵循 `RenderPipeline` 和本页契约。
 
 项目 C++ 构图回调可包含 `renderer/project_history.hpp`，通过 `context.History()` 获取当前
 帧事务，按节点实例 ID 和资源 ID 调用 `AcquireTexture`。返回的 `previousValid` 为真时可
@@ -200,7 +206,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 13，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 14，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 

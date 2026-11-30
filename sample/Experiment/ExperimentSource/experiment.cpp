@@ -372,6 +372,26 @@ int32_t ComposedRayTracingPipeline(void*, void* opaqueContext, char* error, uint
         return 1;
     }
 }
+int32_t ComposedPathPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        using namespace renderlab::renderer;
+        auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
+        auto pipeline = CreatePipeline(PipelineType::Custom)
+                            .AddFeature(std::make_shared<PathTracingFeature>())
+                            .Create();
+        pipeline.Build(context.Graph(), context.Frame());
+        context.SetOutput("PathTracing.DisplayRadiance");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.empty", RENDERLAB_PROJECT_EMPTY,
      EmptyPipeline, nullptr},
@@ -383,6 +403,8 @@ const rl_project_pipeline_builder_v1 builders[] = {
      ComposedRayTracingPipeline, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
          RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS},
+    {sizeof(rl_project_pipeline_builder_v1), "example.composed-path", RENDERLAB_PROJECT_EMPTY,
+     ComposedPathPipeline, nullptr, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "example.history", RENDERLAB_PROJECT_EMPTY,
      HistoryPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.compute", RENDERLAB_PROJECT_DEFERRED,
@@ -390,7 +412,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.rayquery", RENDERLAB_PROJECT_RAYTRACING,
      RayQueryPipeline, nullptr,
      RENDERLAB_PROJECT_REQUIRE_ACCELERATION_STRUCTURE | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 7, builders};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 8, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
