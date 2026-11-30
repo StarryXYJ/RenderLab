@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using NUnit.Framework;
 using RenderLab.Editor.Services;
+using RenderLab.Project;
 
 namespace RenderLab.Editor.Tests;
 
@@ -20,6 +21,31 @@ public class ProjectSettingsAssemblyTests
         }
         Assert.That(weak.IsAlive, Is.False, "Project load context must not outlive its session.");
         using var writable = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    [Test]
+    public void MigrationDoesNotKeepTheProjectAssemblyAlive()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "RenderLab.Project.Fixture.dll");
+        var weak = MigrateAndRelease(path);
+        for (var i = 0; i < 10 && weak.IsAlive; ++i)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+        Assert.That(weak.IsAlive, Is.False, "Migration must not retain the project load context.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference MigrateAndRelease(string path)
+    {
+        using var project = ProjectSettingsAssembly.Load(path, "RenderLab.Project.Fixture.MigratingDefinition");
+        var schema = (NodeSettingsSchema)project.Schema!;
+        const string old = "{\"version\":1,\"values\":{\"node.13.test.pipeline.4.near.v1.fixture.count\":7}}";
+        var result = project.ApplyPersisted(schema.CreateDefaults(), old);
+        Assert.That(schema.Serialize(result), Does.Contain("\"node.13.test.pipeline.4.near.v2.fixture.count\": 7"));
+        return new WeakReference(AssemblyLoadContext.GetLoadContext(schema.ProjectSchema.SettingsType.Assembly)!);
     }
 
     [Test]
