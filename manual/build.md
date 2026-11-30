@@ -603,7 +603,7 @@ Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指�
 产生可见的时序红色信号。示例的 revision 覆盖参数、视图矩阵和实例身份/变换；原地修改材质
 或几何资产时需要自行失效历史。首次使用同步编译，后续修改该 Compute Shader 或其 include 会在后台编译；Editor 将候选在成功提交的帧中应用，失败时保留旧版本并记录日志。`example.rayquery` 使用 Ray Tracing 基底和项目内
 `ray_query.hlsl`，红色表示场景遮挡、绿色表示未遮挡，背景为黑色。需要设备支持当前光追基底。
-升级到 Graph ABI 7 后须重新构建项目模块。
+升级到 Graph ABI 15 后须重新构建项目模块。
 
 从示例创建独立课题时，可以把 `Assets`、`ProjectSettings`、`ExperimentSource` 和
 `Experiment.rlproject` 复制到新的项目根目录，修改清单 `id` 为新的 32 位小写 UUID，按需
@@ -636,3 +636,22 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 项目默认值。该示例的 `example.empty` 管线额外注册 Near/Far 两组相同类型的节点参数；
 修改后选择 Apply，Player 的对应默认值位于 `ProjectSettings/experiment.json`。程序集热重载
 及剩余错误恢复仍在验收。
+
+### ReSTIR GI 项目基线
+
+`sample/Scenes/ReSTIRGI.rlproject` 与示例项目共用同一 `Assets`，默认打开 Cornell Box；
+它使用独立项目 ID 和原生模块。当前 `restirgi.baseline` 只组合 Deferred 直接照明，
+准备场景 AS 和表面数据，尚未计算间接光或 ReSTIR GI。项目和构建均为可信本地代码，
+模块和宿主须使用同一源码、编译器及构建配置。
+
+在已初始化的 x64 开发环境中，使用独立构建目录配置本项目（依赖和 DXC 位置按本手册
+前文设置），构建后运行：
+
+```powershell
+cmake -S . -B out/build/restir-gi -G Ninja -DCMAKE_BUILD_TYPE=Release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path sample/Scenes/ReSTIRGISource).Path)"
+cmake --build out/build/restir-gi --target restirgi_project renderlab_player
+./out/build/restir-gi/renderlab_player.exe --backend dx12 --project sample/Scenes/ReSTIRGI.rlproject
+```
+
+`restirgi_project` 会将模块写到共享项目根目录的 `Library/Modules/restirgi.dll`；
+重建前关闭使用它的项目会话。Vulkan 可将 `--backend` 改为 `vulkan`。

@@ -140,11 +140,14 @@ R1 契约修订、B1 样例整理/Benchmark、B2 调查和 B3 资源复用已完
 
 ## G2 ReSTIR GI 项目
 
-状态：TODO。依赖 G1 提供可用输入；新建独立 rlproject、项目模块与 Shader，复用项目内的现有场景资产及元数据。第一版以静态场景、相机运动、一次间接反弹和漫反射为目标，不自动扩展至完整镜面、多反弹或动态物体。
+状态：IN_PROGRESS。依赖 G1 提供可用输入；新建独立 rlproject、项目模块与 Shader，复用项目内的现有场景资产及元数据。第一版以静态场景、相机运动、一次间接反弹和漫反射为目标，不自动扩展至完整镜面、多反弹或动态物体。
 
 ### G2a 项目与间接光基线
 
-状态：TODO。创建项目、构建入口和 Cornell Box 等测试资产；用场景光追数据实现可输出线性 HDR 的单次间接采样，明确直接光组合、材质与光源支持、PDF 和可见性。
+状态：IN_PROGRESS。创建项目、构建入口和 Cornell Box 等测试资产；用场景光追数据实现可输出线性 HDR 的单次间接采样，明确直接光组合、材质与光源支持、PDF 和可见性。
+
+- G2a1 DONE（2026 年 11 月 30 日）：新增共享 `sample/Scenes/Assets` 的独立项目与空基底模块，默认 Cornell Box；Release RTX 5060 的 DX12/Vulkan Player 各运行 2 帧，validation errors=0，模块确认场景 AS 和材质输入可用，关闭时分配为零。日志 `out/restir-gi/{dx12,vulkan}.log`；DX12 clear value 和 Vulkan 顶点属性性能警告保留。此轮仅输出 Deferred 直接照明，并未实现 GI；Editor 交互及其他设备未验证。
+- G2a2 TODO：实现单次间接漫反射采样、次级命中材质和光源可见性，按明确的 PDF 估计线性 HDR；对照已有路径追踪参考并记录光源和材质限制。
 
 验证与退出：项目在 Editor/Player 加载；双后端同场景与已有路径追踪高样本参考作数值对照，记录不支持的材质、场景及光源。
 
