@@ -228,12 +228,15 @@ const std::map<std::string, ProjectPipeline>& ProjectModules::Pipelines() const
 }
 std::string ProjectModules::Build(const std::string& id, rendergraph::Graph& graph,
                                   const RenderFrame& frame, rhi::Runtime& runtime,
-                                  ProjectHistoryFrame* history) const
+                                  ProjectHistoryFrame* history, const project::Project& project,
+                                  const scene::Snapshot& scene, shader::Target target,
+                                  ProjectPipelineState& state) const
 {
     const auto& pipeline = Pipeline(id);
     if (pipeline.build)
     {
-        ProjectPipelineContext context(graph, frame, runtime, history);
+        ProjectPipelineContext context(graph, frame, runtime, history, project, scene, target,
+                                       state, id);
         std::array<char, 1024> error{};
         const auto status = pipeline.build(pipeline.user, &context, error.data(),
                                            static_cast<uint32_t>(error.size()));

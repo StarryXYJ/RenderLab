@@ -252,6 +252,22 @@ int main(int argc, char** argv)
                     Require(pathFrame.graphSnapshot && pathFrame.sceneHdr,
                             "Path tracing project pipeline did not render");
                 }
+                renderer.SelectPipeline("test.state", settings);
+                const auto checkState = [&](float expected)
+                {
+                    auto output = renderer.Render(color, rhi::State::CopySource, nullptr, false, {},
+                                                  settings);
+                    runtime->Wait(output.completion);
+                    std::memcpy(pixel.data(), output.sceneHdr->Map().data(), sizeof(pixel));
+                    Require(std::abs(pixel[0] - expected) < 1e-5f,
+                            "Project state is not reused or isolated");
+                };
+                checkState(.1f);
+                checkState(.2f);
+                renderer.SelectPipeline("test.state-other", settings);
+                checkState(.1f);
+                renderer.SelectPipeline("test.state", settings);
+                checkState(.3f);
                 renderer.SelectPipeline("test.history", settings);
                 const auto firstHistory =
                     renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
@@ -409,7 +425,8 @@ int main(int argc, char** argv)
                                         "test.blue", "test.deferred", "test.empty", "test.failure",
                                         "test.history", "test.history-other",
                                         "test.history-unpublished", "test.no-output",
-                                        "test.pathtracing", "test.raytracing"},
+                                        "test.pathtracing", "test.raytracing", "test.state",
+                                        "test.state-other"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});
@@ -435,6 +452,13 @@ int main(int argc, char** argv)
                     std::memcpy(pixel.data(), frame.sceneHdr->Map().data(), sizeof(pixel));
                     Require(std::abs(pixel[2] - .75f) < 1e-5f,
                             "Project-described module did not change HDR output");
+                    described.SelectPipeline("test.state", settings);
+                    const auto fresh = described.Render(color, rhi::State::CopySource, nullptr,
+                                                        false, {}, settings);
+                    runtime->Wait(fresh.completion);
+                    std::memcpy(pixel.data(), fresh.sceneHdr->Map().data(), sizeof(pixel));
+                    Require(std::abs(pixel[0] - .1f) < 1e-5f,
+                            "Project state leaked across renderer sessions");
                 }
             }
             runtime->WaitIdle();

@@ -1,5 +1,5 @@
 add_library(example_project_render SHARED experiment.cpp)
-target_link_libraries(example_project_render PRIVATE renderlab_options renderlab_rendergraph)
+target_link_libraries(example_project_render PRIVATE renderlab_options renderlab_rendergraph renderlab_shader)
 
 set(example_module_dir "${CMAKE_CURRENT_SOURCE_DIR}/../Library/Modules")
 add_custom_target(example_project

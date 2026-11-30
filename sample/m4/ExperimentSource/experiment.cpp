@@ -4,8 +4,11 @@
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_settings.hpp"
 #include "rendergraph/graph.hpp"
+#include "shader/dxc_compiler.hpp"
 
+#include <array>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <stdexcept>
 
@@ -91,6 +94,72 @@ int32_t EmptyPipeline(void*, void* opaqueContext, char* error, uint32_t capacity
         return 1;
     }
 }
+// A project-owned compute stage using the built-in Deferred GBuffer and project DTO.
+int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        auto& graph = context.Graph();
+        auto& runtime = context.Runtime();
+        const auto pipeline = context.State<renderlab::rhi::Pipeline>(
+            "experiment.compute",
+            [&]
+            {
+                renderlab::shader::DxcCompiler compiler;
+                renderlab::shader::ProgramRequest request;
+                request.entry = {
+                    renderlab::rhi::ShaderStage::Compute,
+                    context.Project().root / "ExperimentSource/shaders/experiment.hlsl", "CSMain"};
+                request.target = context.ShaderTarget();
+                renderlab::rhi::PipelineDesc desc;
+                desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
+                                                    compiler.Compile(request), "CSMain");
+                desc.layout =
+                    runtime.CreateLayout({{0, renderlab::rhi::BindingKind::SampledTexture},
+                                          {1, renderlab::rhi::BindingKind::StorageTexture},
+                                          {2, renderlab::rhi::BindingKind::ConstantBuffer}});
+                return runtime.CreatePipeline(std::move(desc));
+            });
+        double blue = .75;
+        if (const auto& settings = context.Frame().projectSettings)
+            blue = settings->GetNumber("example.blue", blue);
+        if (blue < 0 || blue > 4)
+            throw std::invalid_argument("example.blue must be in [0,4]");
+        std::array<float, 64> parameters{};
+        parameters[0] = static_cast<float>(blue);
+        auto constants = runtime.CreateBuffer(
+            {sizeof(parameters), renderlab::rhi::Memory::Upload, "Example.Compute.Parameters"});
+        std::memcpy(constants->Map().data(), parameters.data(), sizeof(parameters));
+        const auto input = graph.ImportBuffer("Example.Compute.Parameters", constants,
+                                              {renderlab::rhi::State::HostWrite, true});
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        graph.CreateTexture(
+            "Example.Compute.Output",
+            {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false});
+        auto pass = graph.AddComputePass("Example.Compute");
+        const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
+        const auto output = pass.WriteTexture("Example.Compute.Output");
+        pass.ReadBuffer(input, renderlab::rendergraph::Use::Uniform);
+        pass.Execute(
+            [=](renderlab::rendergraph::ComputeContext& command)
+            {
+                command.Bind(pipeline);
+                command.BindTexture(0, albedo);
+                command.BindTexture(1, output);
+                command.BindBuffer(2, input, 0, sizeof(parameters));
+                command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
+            });
+        context.SetOutput("Example.Compute.Output");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 int32_t HistoryPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
@@ -118,8 +187,10 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "example.empty", RENDERLAB_PROJECT_EMPTY,
      EmptyPipeline, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "example.history", RENDERLAB_PROJECT_EMPTY,
-     HistoryPipeline, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 2, builders};
+     HistoryPipeline, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "example.compute", RENDERLAB_PROJECT_DEFERRED,
+     ComputePipeline, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 3, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()

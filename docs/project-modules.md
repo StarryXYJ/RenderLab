@@ -13,6 +13,19 @@
 输出导出和图提交，Graph 负责资源依赖与同步。构图 Context、Frame 和图句柄不能跨帧保留，
 延迟回调只能按值捕获所需数据；管线模块随图和 GPU 在途提交保活。
 
+构图 Context 的 `Project()` 提供本项目的根目录和资源路径，`ShaderTarget()` 标识当前设备
+所需的 DXIL 或 SPIR-V，`Scene()` 是当前场景的只读提取快照。它们只在当前构图回调中借用；
+延迟回调必须按值捕获所需数据。项目可按需链接 `renderlab_shader` 编译自己的 HLSL，
+`sample/m4/ExperimentSource/shaders/experiment.hlsl` 展示读取 Deferred 的
+`GBuffer.AlbedoMetallic` 和项目参数的 Compute 节点。示例首次使用时同步编译，修改 Shader
+后需重新打开场景或项目；尚无项目 Shader 自动热更新。
+
+`context.State<T>(instanceId, factory)` 为管线及节点实例保存项目自有状态，如 Shader 和
+Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项会拒绝。状态归当前 Renderer
+会话，切换场景或项目会释放；Graph 及在途提交仍保活模块和所需资源。它不是配置存储，
+也不提供失败帧自动回滚，项目应在成功提交后发布需要事务语义的数据；跨帧图资源使用
+下文的 History。项目模块必须与宿主同构建，且不得将临时图句柄放进缓存。
+
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
 `CameraDepth` 和显示资源，尚未开放通用的可组合内置阶段；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
@@ -108,8 +121,8 @@ Player 读取项目默认值，不读取 Editor 个人值。程序集热重载�
 显示名和独立 DTO schema；同一 DTO 类型可以注册多次。Editor 在 Project settings 中为每个
 实例生成独立控件，Apply 时将项目与所有实例的值一起校验、提交并在帧确认后保存。版本化
 JSON 仍使用原来的 `version`/`values`，节点字段采用带长度和 schema 版本的稳定 ID；旧的
-项目级文件缺失节点字段时使用各 DTO 默认值。实例或字段被删除、版本变化后，尚无自动
-迁移：含旧字段的配置会被拒绝，个人文件保留并回退项目默认值。
+项目级文件缺失节点字段时使用各 DTO 默认值。实例或字段被删除、版本变化后，默认不自动迁移；项目可通过下述迁移接口转换旧配置，
+否则旧字段会被拒绝，个人文件保留并回退项目默认值。
 
 C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使用
 `NodeSettingsView(*snapshot, pipelineId, instanceId, schemaVersion)` 及类型安全读取方法
@@ -133,7 +146,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 5，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 6，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 

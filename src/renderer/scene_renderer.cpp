@@ -87,6 +87,7 @@ std::array<float, 4> Vector(math::Vec3 value, float w = 0)
 struct SceneRenderer::Impl
 {
     std::shared_ptr<const ProjectModules> projectModules;
+    ProjectPipelineState projectState;
     std::shared_ptr<const ProjectSettings> defaultProjectSettings;
     ProjectHistoryStore projectHistory;
     rhi::Runtime& runtime;
@@ -2667,8 +2668,9 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         {
             projectHistoryFrame.emplace(self.projectHistory, graph, self.runtime,
                                         options.projectPipeline, self.document.activeCamera);
-            projectOutput = self.projectModules->Build(options.projectPipeline, graph, frame,
-                                                       self.runtime, &*projectHistoryFrame);
+            projectOutput = self.projectModules->Build(
+                options.projectPipeline, graph, frame, self.runtime, &*projectHistoryFrame,
+                self.project, self.snapshot, self.shaderTarget, self.projectState);
             projectHistoryFrame->ValidateComplete();
         }
         catch (const ProjectPipelineError&)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "renderer/project_module.h"
+#include "renderer/project_pipeline_context.hpp"
 
 #include <filesystem>
 #include <map>
@@ -56,7 +57,9 @@ public:
     const std::map<std::string, ProjectPipeline>& Pipelines() const;
     /// Builds into the caller's graph; the caller must keep this owner through GPU retirement.
     std::string Build(const std::string& id, rendergraph::Graph& graph, const RenderFrame& frame,
-                      rhi::Runtime& runtime, ProjectHistoryFrame* history = nullptr) const;
+                      rhi::Runtime& runtime, ProjectHistoryFrame* history,
+                      const project::Project& project, const scene::Snapshot& scene,
+                      shader::Target target, ProjectPipelineState& state) const;
 
 private:
     struct Impl;

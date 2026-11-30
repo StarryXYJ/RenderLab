@@ -247,6 +247,13 @@ RenderLab 的数字控件绑定/卸载回归及托管测试 48/48，CI 正式 2.
   Graph ABI 升至 5，项目模块需重编。RTX 5060 Release 双后端项目图及模块合约 3/3，
   GPU 拷贝读回覆盖首帧、前帧、revision 重建、取消及未发布拒绝；其他硬件、特殊
   加速结构存储及 Shader Table 未验证或不支持。
+- [x] 课题开发首个切片：项目构图获得目录、Shader 编译目标、只读场景快照和管线/实例
+  隔离的会话状态；示例项目内 HLSL Compute 读取 Deferred GBuffer 和参数，Graph ABI 6 要求重编。
+  RTX 5060 Release 双后端模块合约及 GPU 3/3，状态复用、类型拒绝和管线隔离通过；Player 双后端
+  三帧短测执行该 Pass，参数变化的画面不同，Editor 双后端短测正常、验证错误及退出资源账本为零，
+  证据 `out/experiment-platform/e3-research-compute`。首次构建因测试浮点字面量警告失败，首次
+  Player 双后端因常量缓冲区未按 256 字节对齐而拒绝，修复后通过。Shader 首次同步编译，改动需
+  重开会话；尚未验证其他设备、自动热更新、通用场景资源或完整 ReSTIR GI。
 - [ ] 逐步开放可复用内置阶段和场景资源；不预设完整 ReSTIR GI 已可实现。
 - [ ] Editor/Player、项目隔离与 DX12/Vulkan 实际输出验证通过后更新文档、按验证切片提交。
 

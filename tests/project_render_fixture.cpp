@@ -166,6 +166,41 @@ int32_t BuildHistory(void*, void* opaqueContext, char* error, uint32_t capacity)
         return 1;
     }
 }
+int32_t BuildState(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        if (context.Project().root.empty() || context.Scene().allInstances.empty())
+            throw std::invalid_argument("Project or scene inputs missing");
+        auto counter = context.State<int>("counter", [] { return std::make_shared<int>(0); });
+        if (context.State<int>("counter", [] { return std::make_shared<int>(99); }) != counter)
+            throw std::invalid_argument("Project state was not reused");
+        bool rejected = false;
+        try
+        {
+            (void)context.State<float>("counter", [] { return std::make_shared<float>(0.f); });
+        }
+        catch (const std::invalid_argument&)
+        {
+            rejected = true;
+        }
+        if (!rejected)
+            throw std::invalid_argument("Project state accepted another type");
+        auto pass = context.Graph().AddRasterPass("Project.StateClear");
+        pass.ColorTarget("CameraColor", renderlab::rhi::LoadOp::Clear,
+                         {float(++*counter) / 10, 0, 0, 1});
+        pass.Execute([](renderlab::rendergraph::RasterContext&) {});
+        context.SetOutput("CameraColor");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 int32_t UnpublishedHistory(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
@@ -200,8 +235,12 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.history-other", RENDERLAB_PROJECT_EMPTY,
      BuildHistory, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.history-unpublished", RENDERLAB_PROJECT_EMPTY,
-     UnpublishedHistory, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 8, builders};
+     UnpublishedHistory, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.state", RENDERLAB_PROJECT_EMPTY, BuildState,
+     nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.state-other", RENDERLAB_PROJECT_EMPTY,
+     BuildState, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 10, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {
