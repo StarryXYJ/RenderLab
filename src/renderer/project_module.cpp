@@ -151,9 +151,15 @@ struct ProjectModules::Impl
                         RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
                         RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE |
                         RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
-                        RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES;
+                        RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES |
+                        RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS;
                     if (source.requirements & ~knownRequirements)
                         throw std::invalid_argument("Unknown project pipeline requirement");
+                    if ((source.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) &&
+                        source.base != RENDERLAB_PROJECT_EMPTY &&
+                        source.base != RENDERLAB_PROJECT_DEFERRED &&
+                        source.base != RENDERLAB_PROJECT_RAYTRACING)
+                        throw std::invalid_argument("Deferred inputs are incompatible with this base");
                     ProjectPipeline pipeline{
                         Id(source.id), source.base, {}, source.build, source.user,
                         source.requirements};

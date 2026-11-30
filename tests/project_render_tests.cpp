@@ -186,6 +186,7 @@ int main(int argc, char** argv)
         Require(argc == 6, "Expected backend, module, project, shaders, output");
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
+        renderer::ValidateProjectRequirements(32, false, false, false);
         Fails([] { renderer::ValidateProjectRequirements(1, false, true, true); },
               "acceleration structures");
         Fails([] { renderer::ValidateProjectRequirements(2, true, false, true); }, "Ray Query");
@@ -195,7 +196,7 @@ int main(int argc, char** argv)
               "acceleration structures");
         Fails([] { renderer::ValidateProjectRequirements(16, false, true, true); },
               "acceleration structures");
-        Fails([] { renderer::ValidateProjectRequirements(32, true, true, true); },
+        Fails([] { renderer::ValidateProjectRequirements(64, true, true, true); },
               "Unknown project pipeline requirement");
         const auto modulePath = std::filesystem::absolute(argv[2]);
         const auto source = std::filesystem::path(argv[3]);
@@ -391,6 +392,28 @@ RWTexture2D<float4> Output : register(u1);
                                                 [name](const auto& pass)
                                                 { return pass.name == name && pass.live; }),
                             "Composed Forward feature missing from graph");
+                renderer.SelectPipeline("renderlab.deferred", settings);
+                const auto builtinDeferred =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(builtinDeferred.completion);
+                const auto deferredPixels = builtinDeferred.sceneHdr->Map();
+                const std::vector<std::byte> deferredCopy(deferredPixels.begin(),
+                                                          deferredPixels.end());
+                renderer.SelectPipeline("test.composed-deferred", settings);
+                renderer.ValidateOptions(settings);
+                const auto composedDeferred =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(composedDeferred.completion);
+                const auto composedDeferredPixels = composedDeferred.sceneHdr->Map();
+                for (size_t row = 0; row < 40; ++row)
+                    Require(std::memcmp(deferredCopy.data() + row * pitch,
+                                        composedDeferredPixels.data() + row * pitch, 40 * 16) == 0,
+                            "Composed Deferred HDR differs from builtin Deferred");
+                for (const auto* name : {"Deferred.GBuffer", "Deferred.Lighting"})
+                    Require(std::ranges::any_of(composedDeferred.graphSnapshot->passes,
+                                                [name](const auto& pass)
+                                                { return pass.name == name && pass.live; }),
+                            "Composed Deferred feature missing from graph");
                 renderer.SelectPipeline("test.blue", settings);
                 renderer.ValidateOptions(settings);
                 const auto frame =
@@ -753,9 +776,10 @@ RWTexture2D<float4> Output : register(u0);
                     Require(described.ProjectDefaultPipeline() == "test.blue" &&
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
-                                        "test.blue", "test.composed-forward", "test.deferred",
-                                        "test.empty", "test.empty-ray", "test.empty-surface",
-                                        "test.failure", "test.history", "test.history-other",
+                                        "test.blue", "test.composed-deferred",
+                                        "test.composed-forward", "test.deferred", "test.empty",
+                                        "test.empty-ray", "test.empty-surface", "test.failure",
+                                        "test.history", "test.history-other",
                                         "test.history-unpublished", "test.hot", "test.no-output",
                                         "test.pathtracing", "test.raytracing", "test.state",
                                         "test.state-other"},

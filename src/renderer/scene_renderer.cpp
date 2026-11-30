@@ -1458,6 +1458,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     bool emptyProjectPipeline = false;
     bool projectSceneAcceleration = false;
     bool projectSceneSurfaces = false;
+    bool projectDeferredInputs = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1471,6 +1472,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;
         projectSceneSurfaces =
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
+        projectDeferredInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) != 0;
         projectSceneAcceleration =
             projectSceneSurfaces ||
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
@@ -1494,8 +1497,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     if (options.pipeline != PipelineType::Forward && options.pipeline != PipelineType::Deferred &&
         !rayTracing)
         throw std::invalid_argument("Unknown or unavailable scene render pipeline");
-    const bool deferred =
-        options.pipeline == PipelineType::Deferred || options.pipeline == PipelineType::RayTracing;
+    const bool deferred = options.pipeline == PipelineType::Deferred ||
+                          options.pipeline == PipelineType::RayTracing || projectDeferredInputs;
     const bool indexed = options.submission != GeometrySubmission::Direct;
     if (pathTracing && (indexed || options.reflectionDiagnostics ||
                         (options.view != SceneView::Final && options.view != SceneView::Hdr)))
@@ -2715,7 +2718,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         self.pathTracingPipeline.Build(graph, frame);
     else if (rayTracing)
         self.rayTracingPipeline.Build(graph, frame);
-    else if (deferred)
+    else if (options.pipeline == PipelineType::Deferred)
         self.deferredPipeline.Build(graph, frame);
     else if (!emptyProjectPipeline)
         self.forwardPipeline.Build(graph, frame);

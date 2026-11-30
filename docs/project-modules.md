@@ -72,10 +72,15 @@ Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项
 空基底项目可以链接 `renderlab_renderer`，创建 `CreatePipeline(PipelineType::Custom)`，
 显式加入现有 `ShadowFeature`、`AreaShadowFeature`、`OpaqueFeature` 和
 `TransparentFeature`，再以本帧 Graph 和 Frame 构图，输出 `CameraColor`。
-`example.composed-forward` 是完整示例；这些阶段与内置 Forward 使用同一实现。
-当前空基底沿用宿主的 Forward 帧准备，因此此例尚不代表准备工作已按各阶段独立请求；
-Deferred、混合光追和 Path Tracing 尚未通过空基底组合验收。依赖排序、图句柄和帧
-借用寿命仍遵循 `RenderPipeline` 和本页契约。
+`example.composed-forward` 使用与内置 Forward 相同的 Feature。空基底目前沿用宿主
+的 Forward 帧准备，因此此例尚不代表准备工作已按各阶段独立请求。
+
+`RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS` 请求宿主准备 GBuffer 绘制和 Deferred
+照明所需的帧数据；项目仍需自行构建 GBuffer、阴影、照明和透明等阶段。
+`example.composed-deferred` 展示从空基底组合这些 Feature。该标志可用于空、Deferred
+或 Ray Tracing 基底，不能与 Forward 或 Path Tracing 基底组合；它不会自行执行 Pass。
+混合光追和 Path Tracing 尚未通过空基底组合验收。依赖排序、图句柄和帧借用寿命仍遵循
+`RenderPipeline` 和本页契约。
 
 项目 C++ 构图回调可包含 `renderer/project_history.hpp`，通过 `context.History()` 获取当前
 帧事务，按节点实例 ID 和资源 ID 调用 `AcquireTexture`。返回的 `previousValid` 为真时可
@@ -190,7 +195,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 11，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 12，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 
