@@ -123,12 +123,30 @@ int32_t MissingOutput(void*, void*, char*, uint32_t)
 {
     return 0;
 }
+int32_t UseCameraOutput(void*, void* opaqueContext, char*, uint32_t)
+{
+    static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext)
+        ->SetOutput("CameraColor");
+    return 0;
+}
+int32_t UsePathOutput(void*, void* opaqueContext, char*, uint32_t)
+{
+    static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext)
+        ->SetOutput("PathTracing.DisplayRadiance");
+    return 0;
+}
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
      nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.no-output", RENDERLAB_PROJECT_EMPTY,
-     MissingOutput, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 2, builders};
+     MissingOutput, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.deferred", RENDERLAB_PROJECT_DEFERRED,
+     UseCameraOutput, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.raytracing", RENDERLAB_PROJECT_RAYTRACING,
+     UseCameraOutput, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.pathtracing", RENDERLAB_PROJECT_PATHTRACING,
+     UsePathOutput, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 5, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {

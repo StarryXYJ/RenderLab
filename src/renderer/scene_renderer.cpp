@@ -42,6 +42,23 @@ namespace renderlab::renderer
 {
 namespace
 {
+PipelineType ProjectBase(uint32_t base)
+{
+    switch (base)
+    {
+    case RENDERLAB_PROJECT_EMPTY:
+    case RENDERLAB_PROJECT_FORWARD:
+        return PipelineType::Forward;
+    case RENDERLAB_PROJECT_DEFERRED:
+        return PipelineType::Deferred;
+    case RENDERLAB_PROJECT_RAYTRACING:
+        return PipelineType::RayTracing;
+    case RENDERLAB_PROJECT_PATHTRACING:
+        return PipelineType::PathTracing;
+    default:
+        throw std::invalid_argument("Unknown project pipeline base");
+    }
+}
 int IndexedTextureSlot(shader::MaterialSemantic semantic)
 {
     using S = shader::MaterialSemantic;
@@ -1234,8 +1251,7 @@ void SceneRenderer::SelectPipeline(std::string_view id, SceneRenderOptions& opti
     {
         if (!impl_->projectModules)
             throw std::invalid_argument("Unknown project pipeline: " + std::string(id));
-        (void)impl_->projectModules->Pipeline(std::string(id));
-        base = PipelineType::Forward;
+        base = ProjectBase(impl_->projectModules->Pipeline(std::string(id)).base);
         projectId = id;
     }
     options.pipeline = base;
@@ -1298,9 +1314,11 @@ void SceneRenderer::ValidateOptions(const SceneRenderOptions& options)
 {
     if (!options.projectPipeline.empty())
     {
-        if (options.pipeline != PipelineType::Forward || !impl_->projectModules)
-            throw std::invalid_argument("Project pipeline requires its modules and Forward host mode");
+        if (!impl_->projectModules)
+            throw std::invalid_argument("Project pipeline requires its modules");
         const auto& projectPipeline = impl_->projectModules->Pipeline(options.projectPipeline);
+        if (options.pipeline != ProjectBase(projectPipeline.base))
+            throw std::invalid_argument("Project pipeline base does not match the host mode");
         if (projectPipeline.base == RENDERLAB_PROJECT_EMPTY && options.view != SceneView::Final &&
             options.view != SceneView::Hdr)
             throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
@@ -1399,10 +1417,12 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     bool emptyProjectPipeline = false;
     if (!options.projectPipeline.empty())
     {
-        if (options.pipeline != PipelineType::Forward || !self.projectModules)
-            throw std::invalid_argument("Project pipeline requires its modules and Forward host mode");
-        emptyProjectPipeline =
-            self.projectModules->Pipeline(options.projectPipeline).base == RENDERLAB_PROJECT_EMPTY;
+        if (!self.projectModules)
+            throw std::invalid_argument("Project pipeline requires its modules");
+        const auto& projectPipeline = self.projectModules->Pipeline(options.projectPipeline);
+        if (options.pipeline != ProjectBase(projectPipeline.base))
+            throw std::invalid_argument("Project pipeline base does not match the host mode");
+        emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;
         if (emptyProjectPipeline && options.view != SceneView::Final &&
             options.view != SceneView::Hdr)
             throw std::invalid_argument("Empty project pipeline supports final/HDR views only");

@@ -141,7 +141,10 @@ struct ProjectModules::Impl
                     const auto& source = table->pipelines[i];
                     if (source.size != sizeof(source) || !source.build ||
                         (source.base != RENDERLAB_PROJECT_EMPTY &&
-                         source.base != RENDERLAB_PROJECT_FORWARD))
+                         source.base != RENDERLAB_PROJECT_FORWARD &&
+                         source.base != RENDERLAB_PROJECT_DEFERRED &&
+                         source.base != RENDERLAB_PROJECT_RAYTRACING &&
+                         source.base != RENDERLAB_PROJECT_PATHTRACING))
                         throw std::invalid_argument("Invalid project pipeline builder");
                     ProjectPipeline pipeline{
                         Id(source.id), source.base, {}, source.build, source.user};

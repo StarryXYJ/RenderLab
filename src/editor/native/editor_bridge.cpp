@@ -924,7 +924,9 @@ struct Session
                             (std::ranges::any_of(snapshot.keys, [](bool down) { return down; }) ||
                              pendingYaw != 0 || pendingPitch != 0);
                         const bool accumulating =
-                            ((selected == 3 && (activeConfig.flags & 3) == 3) || selected == 4) &&
+                            ((render.options.pipeline == renderer::PipelineType::RayTracing &&
+                              (activeConfig.flags & 3) == 3) ||
+                             render.options.pipeline == renderer::PipelineType::PathTracing) &&
                             render.stats.reflection_samples < renderer::MaxReflectionSamples;
                         const bool needsFrame =
                             dirty || moving || accumulating || activeConfig.continuous || stepping;

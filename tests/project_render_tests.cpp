@@ -150,7 +150,36 @@ int main(int argc, char** argv)
                 Require(std::abs(pixel[0] - .1f) < 1e-5f && std::abs(pixel[2] - .6f) < 1e-5f,
                         "Independent node settings did not reach the output");
                 settings.projectSettings.reset();
-                settings.projectPipeline = "test.no-output";
+                renderer.SelectPipeline("test.deferred", settings);
+                Require(settings.pipeline == renderer::PipelineType::Deferred,
+                        "Deferred project base did not resolve");
+                renderer.ValidateOptions(settings);
+                const auto deferredFrame =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(deferredFrame.completion);
+                Require(
+                    std::ranges::any_of(deferredFrame.graphSnapshot->passes, [](const auto& pass)
+                                        { return pass.name == "Deferred.Lighting" && pass.live; }),
+                    "Deferred project pipeline did not execute its base");
+                if (runtime->SupportsAccelerationStructures() && runtime->SupportsRayQuery() &&
+                    runtime->SupportsRayTracingPipeline())
+                {
+                    renderer.SelectPipeline("test.raytracing", settings);
+                    renderer.ValidateOptions(settings);
+                    const auto rayFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                          false, {}, settings);
+                    runtime->Wait(rayFrame.completion);
+                    Require(rayFrame.graphSnapshot && rayFrame.sceneHdr,
+                            "Ray tracing project pipeline did not render");
+                    renderer.SelectPipeline("test.pathtracing", settings);
+                    renderer.ValidateOptions(settings);
+                    const auto pathFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                           false, {}, settings);
+                    runtime->Wait(pathFrame.completion);
+                    Require(pathFrame.graphSnapshot && pathFrame.sceneHdr,
+                            "Path tracing project pipeline did not render");
+                }
+                renderer.SelectPipeline("test.no-output", settings);
                 Fails(
                     [&]
                     {
@@ -228,8 +257,9 @@ int main(int argc, char** argv)
                     renderer::SceneRenderer described(*runtime, target, manifest, argv[4]);
                     Require(described.ProjectDefaultPipeline() == "test.blue" &&
                                 described.ProjectPipelines() ==
-                                    std::vector<std::string>{"test.blue", "test.empty",
-                                                             "test.failure", "test.no-output"},
+                                    std::vector<std::string>{
+                                        "test.blue", "test.deferred", "test.empty", "test.failure",
+                                        "test.no-output", "test.pathtracing", "test.raytracing"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});

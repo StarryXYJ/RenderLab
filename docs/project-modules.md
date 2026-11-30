@@ -3,8 +3,10 @@
 模块注册入口为 `renderlab_project_module_v1`，定义见 `src/renderer/project_module.h`；返回的静态描述包含模块 ID、节点及管线。管线当前声明 Forward 基底和有序节点 ID，可引用同一加载集合中其他模块的节点。ID 限于 128 字节以内的小写 ASCII 字母、数字、`.`、`-`、`_`。注册器拒绝缺失入口、版本或构建配置不匹配、重复 ID、无效描述和缺失节点；一次加载集合失败不发布部分注册结果。
 
 模块可额外导出 `renderlab_project_pipeline_table_v1`，提供 C++ 构图回调与管线 ID。
-`RENDERLAB_PROJECT_EMPTY` 不构建内置 Forward 等渲染阶段，`RENDERLAB_PROJECT_FORWARD`
-先构建 Forward；旧的节点列表和描述格式继续有效。回调通过借用的
+`RENDERLAB_PROJECT_EMPTY` 不构建内置渲染阶段；`RENDERLAB_PROJECT_FORWARD`、
+`RENDERLAB_PROJECT_DEFERRED`、`RENDERLAB_PROJECT_RAYTRACING` 和
+`RENDERLAB_PROJECT_PATHTRACING` 先构建对应内置管线，回调在其后声明项目图工作。
+旧的节点列表和描述格式继续有效。回调通过借用的
 `renderer::ProjectPipelineContext` 获取本帧 `Graph`、`RenderFrame` 和 `Runtime`，使用
 现有 Graph API 按名称创建或获取资源并声明读写，然后调用 `SetOutput` 指定最终纹理。
 输出必须存在、与视口尺寸相同且为 `RGBA32F`；缺失或不合格会拒绝该管线。宿主负责显示、
@@ -13,7 +15,8 @@
 
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
 `CameraDepth` 和显示资源，尚未开放通用的项目跨帧历史、节点实例参数或可组合的内置阶段；
-空基底目前仅支持 Final/HDR 视图。接口与模块继续要求同一构建的 C++ ABI；回调不得抛出
+空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
+尚未接入 Editor 配置验证；设备与场景能力仍按所选基底验证。接口与模块继续要求同一构建的 C++ ABI；回调不得抛出
 异常，应以返回值和错误缓冲报告失败。`sample/m4/ExperimentSource/experiment.cpp` 的
 `example.empty` 示例使用空基底及项目设置，并可在 Editor 管线列表中选择。
 

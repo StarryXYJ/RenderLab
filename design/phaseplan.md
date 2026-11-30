@@ -215,8 +215,8 @@ RenderLab 的数字控件绑定/卸载回归及托管测试 48/48，CI 正式 2.
 #### E3d 节点实例参数与管线编排
 
 状态：IN_PROGRESS。按用户确认，项目 C++ 注册管线及构图入口，使用 Context 组织节点、
-按名声明图资源和输出；C# 负责项目作用域、参数 DTO、界面和提交。先支持空图构建，
-保留现有 Forward 项目管线和 C# 描述兼容；E3c 余项仍须验收。
+按名声明图资源和输出；C# 负责项目作用域、参数 DTO、界面和提交。空图及四条内置
+管线基底均可选择，保留旧 Forward 项目管线和 C# 描述兼容；E3c 余项仍须验收。
 
 - [x] 参数来源与类型安全读取：版本化 JSON 和字段 ID 不变，项目文件与 Editor 使用同一
   JSON 来源；其他宿主可实现来源并提供不可变快照，缺失值使用显式默认值、类型错误拒绝。
@@ -243,7 +243,20 @@ Release 构建通过；RTX 5060 双后端项目图 GPU 测试验证空图无 For
 托管 50/50；RTX 5060 双后端原生合约及 GPU 3/3，覆盖同类型实例独立值和 HDR 输出；
 Editor 双后端窗口探针覆盖编辑、应用、保存、重开和切换后程序集释放，Player 双后端
 示例短测通过，证据 `out/experiment-platform/e3-node-{probe,player}`；最终布局截图见
-`e3-node-layout`。临时探针已移除；未验证其他设备、候选拒绝回退、复杂自定义控件或跨场景覆盖。
+`e3-node-layout`。临时探针已移除；未验证其他设备、节点参数候选拒绝回退、复杂自定义控件或跨场景覆盖。
+
+候选管线首帧拒绝复验：RTX 5060、Release、DX12/Vulkan 的真实 Editor 先应用空基底
+项目管线，再选择不设置输出的候选，确认候选被拒绝且上一管线继续出帧；验证错误和关闭
+账本均为零，见 `out/experiment-platform/e3-candidate/{dx12-2,vulkan}`。临时探针已移除；
+未覆盖所有故障阶段或设备丢失。
+
+内置基底扩展：项目 C++ 构图表可选择 Forward、Deferred、Ray Tracing 或 Path Tracing，
+宿主按真实基底校验能力；原有模块的 Forward 描述不变。RTX 5060、Release 下双后端
+项目图 GPU 回归和注册合约 3/3，Editor/Player 双后端以项目 Path Tracing 基底短测通过；
+Editor 关闭连续重绘后仍按实际基底继续累积，见 `out/experiment-platform/e3-base-{editor,player,accumulation}`。
+Release 工作台完整 smoke 双后端通过，见 `out/experiment-platform/e3-base-smoke/{dx12-retry,vulkan}`；
+DX12 首次因焦点相机输入未消费失败，重试通过，保留失败证据 `e3-base-smoke/dx12`。
+项目 Ray Tracing 的反射调试视图及其他设备未验收，Path Tracing 仍要求 Direct 和 Final/HDR。
 
 ### E4 资源与项目模块热更新
 
