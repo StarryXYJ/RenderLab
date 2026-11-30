@@ -126,7 +126,10 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                               static_cast<float>((*sequence)++), 0, 0};
         if (context.Frame().projectSettings)
             parameters.options[3] =
-                context.Frame().projectSettings->GetBool("restirgi.sample-diagnostics", false) ? 2.f
+                context.Frame().projectSettings->GetBool("restirgi.spatial-diagnostics", false)
+                    ? 3.f
+                : context.Frame().projectSettings->GetBool("restirgi.sample-diagnostics", false)
+                    ? 2.f
                 : context.Frame().projectSettings->GetBool("restirgi.history-diagnostics", false)
                     ? 1.f
                     : 0.f;
@@ -222,7 +225,88 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         if (context.Frame().projectSettings &&
             context.Frame().projectSettings->GetBool("restirgi.fail-before-submit", false))
             throw std::invalid_argument("intentional ReSTIR GI test failure");
-        context.SetOutput("ReSTIRGI.Output");
+        const bool spatialPreview =
+            context.Frame().projectSettings &&
+            context.Frame().projectSettings->GetBool("restirgi.spatial-preview", false) &&
+            (parameters.options[3] == 0 || parameters.options[3] == 3);
+        if (spatialPreview)
+        {
+            const auto spatialProgram = context.State<renderlab::rhi::Pipeline>(
+                "restirgi.spatial.compute",
+                [&]
+                {
+                    renderlab::shader::DxcCompiler compiler;
+                    renderlab::shader::ProgramRequest request;
+                    request.entry = {renderlab::rhi::ShaderStage::Compute,
+                                     context.Project().root / "ReSTIRGISource/indirect.hlsl",
+                                     "SpatialMain"};
+                    request.target = context.ShaderTarget();
+                    request.targetProfile = "cs_6_5";
+                    request.includeDirectories.push_back(context.Project().engine / "RenderLab");
+                    if (request.target == renderlab::shader::Target::Spirv)
+                        request.defines["SPIRV"] = "1";
+                    renderlab::rhi::PipelineDesc desc;
+                    desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
+                                                        compiler.Compile(request), "SpatialMain");
+                    std::vector<renderlab::rhi::BindingDesc> layout = {
+                        {0, renderlab::rhi::BindingKind::AccelerationStructure},
+                        {1, renderlab::rhi::BindingKind::SampledTexture},
+                        {2, renderlab::rhi::BindingKind::SampledTexture},
+                        {3, renderlab::rhi::BindingKind::SampledTexture},
+                        {4, renderlab::rhi::BindingKind::ConstantBuffer}};
+                    for (uint32_t slot = 5; slot <= 9; ++slot)
+                        layout.push_back({slot, renderlab::rhi::BindingKind::ReadOnlyBuffer});
+                    layout.push_back({10, renderlab::rhi::BindingKind::SampledTexture});
+                    layout.push_back({11, renderlab::rhi::BindingKind::Sampler});
+                    layout.push_back({12, renderlab::rhi::BindingKind::StorageTexture});
+                    layout.push_back({13, renderlab::rhi::BindingKind::SampledTexture});
+                    layout.push_back({16, renderlab::rhi::BindingKind::ReadOnlyBuffer});
+                    desc.layout = runtime.CreateLayout(std::move(layout));
+                    return runtime.CreatePipeline(std::move(desc));
+                });
+            graph.CreateTexture(
+                "ReSTIRGI.SpatialOutput",
+                {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false});
+            auto spatial = graph.AddComputePass("ReSTIRGI.SpatialPreview");
+            const auto spatialScene = spatial.ReadBuffer(
+                accelerationStorage, renderlab::rendergraph::Use::AccelerationStructureRead);
+            const auto spatialDepth = spatial.ReadTexture(depth);
+            const auto spatialNormal = spatial.ReadTexture(normal);
+            const auto spatialAlbedo = spatial.ReadTexture(albedo);
+            const auto spatialConstants =
+                spatial.ReadBuffer(constantHandle, renderlab::rendergraph::Use::Uniform);
+            const auto spatialDirect = spatial.ReadTexture(direct);
+            const auto spatialAtlas = spatial.ReadTexture(atlas);
+            const auto spatialReservoirs = spatial.ReadBuffer(reservoirs);
+            const auto spatialOutput = spatial.WriteTexture("ReSTIRGI.SpatialOutput");
+            std::array<renderlab::rendergraph::BufferHandle, 5> spatialSurfaces{};
+            for (size_t i = 0; i < handles.size(); ++i)
+                spatialSurfaces[i] =
+                    spatial.ReadBuffer(handles[i], bindings[i].use, bindings[i].range);
+            spatial.Execute(
+                [=](renderlab::rendergraph::ComputeContext& command)
+                {
+                    command.Bind(spatialProgram);
+                    command.BindAccelerationStructure(0, acceleration, spatialScene);
+                    command.BindTexture(1, spatialDepth);
+                    command.BindTexture(2, spatialNormal);
+                    command.BindTexture(3, spatialAlbedo);
+                    command.BindBuffer(4, spatialConstants, 0, sizeof(parameters));
+                    for (size_t i = 0; i < spatialSurfaces.size(); ++i)
+                        command.BindBuffer(bindings[i].slot, spatialSurfaces[i],
+                                           bindings[i].range.offset, bindings[i].range.size,
+                                           bindings[i].stride);
+                    command.BindTexture(10, spatialAtlas);
+                    command.BindSampler(11, sampler);
+                    command.BindTexture(12, spatialOutput);
+                    command.BindTexture(13, spatialDirect);
+                    command.BindBuffer(16, spatialReservoirs, 0, reservoirBytes, 128);
+                    command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
+                });
+            context.SetOutput("ReSTIRGI.SpatialOutput");
+        }
+        else
+            context.SetOutput("ReSTIRGI.Output");
         return 0;
     }
     catch (const std::exception& failure)

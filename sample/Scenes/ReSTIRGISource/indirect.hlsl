@@ -2,6 +2,7 @@
 #include "RaySurface.hlsli"
 #include "RectAreaLight.hlsli"
 #include "reservoir.hlsli"
+#include "reconnection.hlsli"
 
 RaytracingAccelerationStructure Scene : register(t0);
 Texture2D<float> Depth : register(t1);
@@ -20,6 +21,7 @@ RWTexture2D<float4> Output : register(u12);
 Texture2D<float4> Direct : register(t13);
 RWStructuredBuffer<Reservoir> Reservoirs : register(u14);
 StructuredBuffer<Reservoir> PreviousReservoirs : register(t15);
+StructuredBuffer<Reservoir> SpatialReservoirs : register(t16);
 
 uint Hash(uint x)
 {
@@ -66,6 +68,40 @@ float3 SampleHemisphere(float3 normal, float2 xi)
                          normal * sqrt(max(0, 1 - xi.x)));
 }
 
+float3 SecondaryLighting(MaterialSurface surface, bool unlit, float3 hitPosition,
+                         float3 direction, inout uint state)
+{
+    float3 radiance = unlit ? surface.baseColor : surface.emission;
+    if (!unlit)
+    {
+        float3 toLight = SafeNormalize(LightDirection.xyz);
+        if (LightColor.w > 0 && dot(surface.normalWS, toLight) > 0 &&
+            !Occluded(hitPosition + surface.normalWS * .002, toLight, 10000))
+        {
+            float3 diffuse, specular;
+            EvaluateBRDFComponents(surface.baseColor, surface.metallic, surface.perceptualRoughness,
+                surface.normalWS, -direction, toLight, diffuse, specular);
+            radiance += diffuse * LightColor.rgb * LightColor.w;
+        }
+        [loop] for (uint i = 0; i < min((uint)Options.x, 2u); ++i)
+        {
+            RectEmitter light = Light(i);
+            RectEmitterSample sample = SampleRectEmitter(light, hitPosition,
+                                                         float2(Random(state), Random(state)), 1);
+            if (sample.pdfOmega <= 0 || dot(surface.normalWS, sample.direction) <= 0) continue;
+            float3 origin = hitPosition + surface.normalWS * .002;
+            float3 delta = sample.position - origin;
+            float distance = length(delta);
+            if (distance <= .002 || Occluded(origin, delta / distance, distance - .001)) continue;
+            float3 diffuse, specular;
+            EvaluateBRDFComponents(surface.baseColor, surface.metallic, surface.perceptualRoughness,
+                surface.normalWS, -direction, sample.direction, diffuse, specular);
+            radiance += diffuse * AreaLights[i * 5 + 4].rgb / sample.pdfOmega;
+        }
+    }
+    return radiance;
+}
+
 float3 Candidate(float3 position, float3 normal, float4 normalData, float4 material,
                  inout uint state, out float4 hit, out uint4 geometry,
                  out float3 geometricNormal, out float3 secondaryRadiance, out float sourcePdf)
@@ -75,7 +111,8 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     geometricNormal = 0;
     secondaryRadiance = 0;
     sourcePdf = 0;
-    float2 xi = float2(Random(state), Random(state));
+    float xiX = Random(state), xiY = Random(state);
+    float2 xi = float2(xiX, xiY);
     float3 direction = SampleHemisphere(normal, xi);
     RayDesc ray;
     ray.Origin = position + normal * .002; ray.Direction = direction;
@@ -110,34 +147,7 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     MaterialSurface surface = EvaluateRaySurfaceData(query.CommittedInstanceID(),
         query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
         query.CommittedWorldToObject3x4(), query.CommittedObjectToWorld3x4(), direction, unlit);
-    float3 radiance = unlit ? surface.baseColor : surface.emission;
-    if (!unlit)
-    {
-        float3 toLight = SafeNormalize(LightDirection.xyz);
-        if (LightColor.w > 0 && dot(surface.normalWS, toLight) > 0 &&
-            !Occluded(hitPosition + surface.normalWS * .002, toLight, 10000))
-        {
-            float3 diffuse, specular;
-            EvaluateBRDFComponents(surface.baseColor, surface.metallic, surface.perceptualRoughness,
-                surface.normalWS, -direction, toLight, diffuse, specular);
-            radiance += diffuse * LightColor.rgb * LightColor.w;
-        }
-        [loop] for (uint i = 0; i < min((uint)Options.x, 2u); ++i)
-        {
-            RectEmitter light = Light(i);
-            RectEmitterSample sample = SampleRectEmitter(light, hitPosition,
-                                                         float2(Random(state), Random(state)), 1);
-            if (sample.pdfOmega <= 0 || dot(surface.normalWS, sample.direction) <= 0) continue;
-            float3 origin = hitPosition + surface.normalWS * .002;
-            float3 delta = sample.position - origin;
-            float distance = length(delta);
-            if (distance <= .002 || Occluded(origin, delta / distance, distance - .001)) continue;
-            float3 diffuse, specular;
-            EvaluateBRDFComponents(surface.baseColor, surface.metallic, surface.perceptualRoughness,
-                surface.normalWS, -direction, sample.direction, diffuse, specular);
-            radiance += diffuse * AreaLights[i * 5 + 4].rgb / sample.pdfOmega;
-        }
-    }
+    float3 radiance = SecondaryLighting(surface, unlit, hitPosition, direction, state);
     float3 diffuse, specular;
     EvaluateBRDFComponents(material.rgb, material.a, normalData.w, normal,
         SafeNormalize(Camera.xyz - position), direction, diffuse, specular);
@@ -203,4 +213,106 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     else
         Output[id.xy] = Options.w > 0 ? float4(reservoir.weights.y, Options.z, 0, 1)
                                      : direct + float4(indirect, 0);
+}
+
+[numthreads(8, 8, 1)]
+void SpatialMain(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height; Output.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    uint pixel = id.x + id.y * width;
+    Reservoir current = SpatialReservoirs[pixel];
+    float4 direct = Direct.Load(int3(id.xy, 0));
+    float depth = Depth.Load(int3(id.xy, 0));
+    if (depth <= 1e-7) { Output[id.xy] = Options.w > 2.5 ? 0 : direct; return; }
+    float3 position = current.receiver.xyz;
+    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
+    float3 normal = SafeNormalize(normalData.xyz);
+    float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
+    uint state = Hash(pixel ^ ((uint)Options.y * 0x9e3779b9) ^ 0xa511e9b3);
+    bool accepted = false;
+    float acceptedRatio = 0;
+    const int2 offsets[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
+    int2 neighborPixel = int2(id.xy) + offsets[min((uint)(Random(state) * 4), 3u)];
+    if (all(neighborPixel >= 0) && neighborPixel.x < (int)width && neighborPixel.y < (int)height)
+    {
+        Reservoir donor = SpatialReservoirs[neighborPixel.x + neighborPixel.y * width];
+        float4 neighborMaterial = AlbedoMetallic.Load(int3(neighborPixel, 0));
+        float4 neighborNormal = NormalRoughness.Load(int3(neighborPixel, 0));
+        float3 sourceNormal = asfloat(donor.receiverNormal.xyz);
+        bool similar = donor.weights.x > 0 && donor.weights.y > 0 && donor.contribution.w > 0 &&
+                       donor.weights.z > 0 && dot(normal, sourceNormal) > .9 &&
+                       abs(dot(donor.receiver.xyz - position, normal)) < .05 &&
+                       length(donor.receiver.xyz - position) < 1 &&
+                       all(abs(material - neighborMaterial) < .15) &&
+                       abs(normalData.w - neighborNormal.w) < .15;
+        if (similar)
+        {
+            float3 origin = position + normal * .002;
+            float3 delta = donor.hit.xyz - origin;
+            float distance = length(delta);
+            float3 direction = delta / max(distance, 1e-8);
+            float destinationPdf = saturate(dot(normal, direction)) / RenderLabPi;
+            float ratio = ReconnectionDensityRatio(donor.receiver.xyz + sourceNormal * .002,
+                origin, donor.hit.xyz, asfloat(donor.metadata.yzw), donor.weights.z, destinationPdf);
+            if (distance > .004 && ratio >= .1 && ratio <= 10)
+            {
+                RayDesc ray;
+                ray.Origin = origin; ray.Direction = direction; ray.TMin = .001; ray.TMax = distance + .005;
+                RayQuery<RAY_FLAG_NONE> query;
+                query.TraceRayInline(Scene, RAY_FLAG_NONE, 2, ray);
+                while (query.Proceed()) {}
+                bool visible = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT &&
+                               query.CommittedInstanceID() == donor.geometry.x &&
+                               query.CommittedPrimitiveIndex() == donor.geometry.y &&
+                               abs(query.CommittedRayT() - distance) < .005;
+                [loop] for (uint i = 0; i < min((uint)Options.x, 2u) && visible; ++i)
+                {
+                    float lightDistance;
+                    if (IntersectRectEmitter(Light(i), origin, direction, ray.TMin,
+                                             distance - .001, lightDistance)) visible = false;
+                }
+                if (visible)
+                {
+                    bool unlit;
+                    MaterialSurface surface = EvaluateRaySurfaceData(donor.geometry.x, donor.geometry.y,
+                        asfloat(donor.geometry.zw), query.CommittedWorldToObject3x4(),
+                        query.CommittedObjectToWorld3x4(), direction, unlit);
+                    uint replay = donor.metadata.x;
+                    float ignoredX = Random(replay), ignoredY = Random(replay);
+                    float3 radiance = SecondaryLighting(surface, unlit, donor.hit.xyz, direction, replay);
+                    float3 diffuse, specular;
+                    EvaluateBRDFComponents(material.rgb, material.a, normalData.w, normal,
+                        SafeNormalize(Camera.xyz - position), direction, diffuse, specular);
+                    float cosine = saturate(dot(normal, direction));
+                    float3 contribution = cosine > 0 ? radiance * diffuse * (RenderLabPi / cosine) : 0;
+                    float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
+                    float donorCount = min(donor.weights.y, 64);
+                    float donorWeight = donor.weights.x * (donorCount / donor.weights.y) *
+                                        (target / donor.contribution.w) * ratio;
+                    float total = current.weights.x + donorWeight;
+                    if (all(isfinite(contribution)) && target > 0 && isfinite(donorWeight) &&
+                        donorWeight > 0 && isfinite(total))
+                    {
+                        if (Random(state) * total < donorWeight)
+                        {
+                            current.hit = donor.hit;
+                            current.geometry = donor.geometry;
+                            current.metadata = donor.metadata;
+                            current.secondaryRadiance = float4(radiance, 0);
+                            current.contribution = float4(contribution, target);
+                            current.weights.z = destinationPdf;
+                        }
+                        current.weights.x = total;
+                        current.weights.y += donorCount;
+                        accepted = true;
+                        acceptedRatio = ratio;
+                    }
+                }
+            }
+        }
+    }
+    float3 indirect = ReservoirEstimate(current, (uint)current.weights.y);
+    Output[id.xy] = Options.w > 2.5 ? float4(accepted ? 1 : 0, acceptedRatio, 0, 1)
+                                    : direct + float4(indirect, 0);
 }

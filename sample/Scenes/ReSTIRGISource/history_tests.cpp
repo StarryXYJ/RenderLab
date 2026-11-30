@@ -154,6 +154,51 @@ int main(int argc, char** argv)
                             "Invalid stored secondary normal, PDF or radiance");
                 }
             Require(validSamples > 0, "No valid secondary sample in diagnostic");
+            settings.projectSettings = renderlab::renderer::ParseProjectSettings(
+                R"({"version":1,"values":{"restirgi.spatial-preview":true,"restirgi.spatial-diagnostics":true}})");
+            settings.captureGraph = true;
+            const auto spatialOutput = renderer.Render(target, state, nullptr, false, {}, settings);
+            runtime->Wait(spatialOutput.completion);
+            Require(spatialOutput.graphSnapshot &&
+                        std::ranges::any_of(
+                            spatialOutput.graphSnapshot->passes, [](const auto& pass)
+                            { return pass.name == "ReSTIRGI.SpatialPreview" && pass.live; }),
+                    "Spatial preview pass did not run");
+            const auto spatialPixels = spatialOutput.sceneHdr->Map();
+            size_t acceptedSamples = 0;
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    std::array<float, 4> pixel{};
+                    std::memcpy(pixel.data(),
+                                spatialPixels.data() + y * samplePitch + x * sizeof(pixel),
+                                sizeof(pixel));
+                    if (pixel[0] == 0)
+                        continue;
+                    ++acceptedSamples;
+                    Require(pixel[0] == 1 && std::isfinite(pixel[1]) && pixel[1] >= .1f &&
+                                pixel[1] <= 10.f,
+                            "Invalid spatial reconnection diagnostic");
+                }
+            Require(acceptedSamples > 0, "No spatial candidates were reconnected");
+            std::cout << "Spatial preview accepted " << acceptedSamples << " of " << width * height
+                      << " pixels\n";
+            settings.projectSettings = renderlab::renderer::ParseProjectSettings(
+                R"({"version":1,"values":{"restirgi.spatial-preview":true}})");
+            const auto previewOutput = renderer.Render(target, state, nullptr, false, {}, settings);
+            runtime->Wait(previewOutput.completion);
+            const auto previewPixels = previewOutput.sceneHdr->Map();
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    std::array<float, 4> pixel{};
+                    std::memcpy(pixel.data(),
+                                previewPixels.data() + y * samplePitch + x * sizeof(pixel),
+                                sizeof(pixel));
+                    Require(std::isfinite(pixel[0]) && std::isfinite(pixel[1]) &&
+                                std::isfinite(pixel[2]),
+                            "Spatial preview produced nonfinite HDR");
+                }
             runtime->WaitIdle();
         }
         device->Shutdown();
