@@ -2,6 +2,7 @@
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
+#include "renderer/project_ray_scene.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/project_shader_frame.hpp"
 #include "rendergraph/graph.hpp"
@@ -96,6 +97,20 @@ int32_t BuildEmpty(void*, void* opaqueContext, char* error, uint32_t capacity)
     try
     {
         auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        const renderlab::renderer::ProjectRayScene rayScene(context.Frame());
+        if (rayScene.HasAcceleration() || rayScene.HasSurfaces())
+            throw std::invalid_argument("Empty pipeline unexpectedly has ray scene inputs");
+        bool rejected = false;
+        try
+        {
+            (void)rayScene.Acceleration();
+        }
+        catch (const std::logic_error&)
+        {
+            rejected = true;
+        }
+        if (!rejected)
+            throw std::invalid_argument("Unavailable ray scene acceleration was accepted");
         auto& graph = context.Graph();
         const auto desc = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
         graph.CreateTexture("Project.Output", desc);
@@ -131,11 +146,42 @@ int32_t UseCameraOutput(void*, void* opaqueContext, char*, uint32_t)
         ->SetOutput("CameraColor");
     return 0;
 }
-int32_t UsePathOutput(void*, void* opaqueContext, char*, uint32_t)
+int32_t CheckRayScene(void* user, void* opaqueContext, char* error, uint32_t capacity)
 {
-    static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext)
-        ->SetOutput("PathTracing.DisplayRadiance");
-    return 0;
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        const renderlab::renderer::ProjectRayScene scene(context.Frame());
+        if (!scene.HasAcceleration() || !scene.Acceleration() || scene.Storage().empty())
+            throw std::invalid_argument("Project ray scene acceleration missing");
+        auto pass = context.Graph().AddComputePass("Project.RaySceneInputs");
+        pass.ReadBuffer(scene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
+        if (scene.HasSurfaces())
+        {
+            for (const auto& buffer : scene.SurfaceBuffers())
+                pass.ReadBuffer(buffer.buffer, buffer.use, buffer.range);
+            pass.ReadTexture(scene.SurfaceAtlas().texture);
+            if (!scene.SurfaceSampler())
+                throw std::invalid_argument("Project ray scene sampler missing");
+        }
+        pass.SideEffect();
+        pass.Execute([](renderlab::rendergraph::ComputeContext&) {});
+        if (user)
+        {
+            if (!scene.HasSurfaces())
+                throw std::invalid_argument("Project ray scene surfaces missing");
+            context.SetOutput("PathTracing.DisplayRadiance");
+        }
+        else
+            context.SetOutput("CameraColor");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
 }
 int32_t BuildHistory(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
@@ -270,6 +316,7 @@ int32_t BuildHot(void*, void* opaqueContext, char* error, uint32_t capacity)
         return 1;
     }
 }
+int pathSceneMarker = 0;
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
      nullptr},
@@ -278,9 +325,9 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.deferred", RENDERLAB_PROJECT_DEFERRED,
      UseCameraOutput, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.raytracing", RENDERLAB_PROJECT_RAYTRACING,
-     UseCameraOutput, nullptr},
+     CheckRayScene, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.pathtracing", RENDERLAB_PROJECT_PATHTRACING,
-     UsePathOutput, nullptr},
+     CheckRayScene, &pathSceneMarker},
     {sizeof(rl_project_pipeline_builder_v1), "test.history", RENDERLAB_PROJECT_EMPTY, BuildHistory,
      nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.history-other", RENDERLAB_PROJECT_EMPTY,

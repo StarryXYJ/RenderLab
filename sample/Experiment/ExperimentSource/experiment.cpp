@@ -2,6 +2,7 @@
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
+#include "renderer/project_ray_scene.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/project_shader_frame.hpp"
 #include "rendergraph/graph.hpp"
@@ -198,7 +199,8 @@ int32_t RayQueryPipeline(void*, void* opaqueContext, char* error, uint32_t capac
         auto& graph = context.Graph();
         auto& runtime = context.Runtime();
         const auto& inputs = context.Frame().rayTracing;
-        if (!inputs.scene || inputs.storage.empty() || inputs.parameters.buffer.empty())
+        const renderlab::renderer::ProjectRayScene rayScene(context.Frame());
+        if (!rayScene.HasAcceleration() || inputs.parameters.buffer.empty())
             throw std::invalid_argument(
                 "Example ray query requires scene acceleration and parameters");
         const auto pipeline = context.State<renderlab::rhi::Pipeline>(
@@ -230,15 +232,15 @@ int32_t RayQueryPipeline(void*, void* opaqueContext, char* error, uint32_t capac
             "Example.RayQuery.Output",
             {camera.width, camera.height, renderlab::rhi::Format::Rgba32Float, true, false});
         auto pass = graph.AddComputePass("Example.RayQuery");
-        const auto storage =
-            pass.ReadBuffer(inputs.storage, renderlab::rendergraph::Use::AccelerationStructureRead);
+        const auto storage = pass.ReadBuffer(
+            rayScene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
         const auto depth = pass.ReadTexture("CameraDepth");
         const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
         const auto parameters =
             pass.ReadBuffer(inputs.parameters.buffer, renderlab::rendergraph::Use::Uniform,
                             inputs.parameters.range);
         const auto output = pass.WriteTexture("Example.RayQuery.Output");
-        const auto scene = inputs.scene;
+        const auto scene = rayScene.Acceleration();
         const auto parameterRange = inputs.parameters.range;
         pass.Execute(
             [=](renderlab::rendergraph::ComputeContext& command)
