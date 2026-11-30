@@ -10,6 +10,7 @@ struct Reservoir
     uint4 metadata;
     float4 secondaryRadiance;
     uint4 receiverNormal;
+    float4 receiverMaterial;
 };
 
 // contribution already includes the proposal PDF; target is a positive scalar proxy.

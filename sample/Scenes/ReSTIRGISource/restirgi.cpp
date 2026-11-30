@@ -25,10 +25,10 @@ namespace
 {
 struct alignas(16) Parameters
 {
-    std::array<float, 16> inverseViewProjection{};
-    std::array<float, 4> camera{}, lightDirection{}, lightColor{}, options{};
+    std::array<float, 16> inverseViewProjection{}, viewProjection{};
+    std::array<float, 4> camera{}, lightDirection{}, lightColor{}, options{}, mode{};
     std::array<std::array<float, 4>, 10> areaLights{};
-    std::array<float, 56> padding{};
+    std::array<float, 36> padding{};
 };
 static_assert(sizeof(Parameters) == 512);
 
@@ -41,8 +41,12 @@ uint64_t HistoryRevision(const Parameters& parameters,
         for (const auto byte : std::as_bytes(std::span{&value, size_t{1}}))
             hash = (hash ^ std::to_integer<uint8_t>(byte)) * 1099511628211ull;
     };
-    append(parameters.inverseViewProjection);
-    append(parameters.camera);
+    append(parameters.mode[0]);
+    if (parameters.mode[0] == 0)
+    {
+        append(parameters.inverseViewProjection);
+        append(parameters.camera);
+    }
     append(parameters.lightDirection);
     append(parameters.lightColor);
     append(parameters.areaLights);
@@ -108,12 +112,19 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 layout.push_back({13, renderlab::rhi::BindingKind::SampledTexture});
                 layout.push_back({14, renderlab::rhi::BindingKind::StorageBuffer});
                 layout.push_back({15, renderlab::rhi::BindingKind::ReadOnlyBuffer});
+                layout.push_back({17, renderlab::rhi::BindingKind::ReadOnlyBuffer});
                 desc.layout = runtime.CreateLayout(std::move(layout));
                 return runtime.CreatePipeline(std::move(desc));
             });
         const auto& snapshot = context.Scene();
         Parameters parameters;
         parameters.inverseViewProjection = renderlab::math::Inverse(snapshot.viewProjection).values;
+        parameters.viewProjection = snapshot.viewProjection.values;
+        parameters.mode[0] = context.Frame().projectSettings &&
+                                     context.Frame().projectSettings->GetBool(
+                                         "restirgi.motion-preview", false)
+                                 ? 1.f
+                                 : 0.f;
         parameters.camera = {snapshot.cameraPosition.x, snapshot.cameraPosition.y,
                              snapshot.cameraPosition.z, 0};
         parameters.lightDirection = {snapshot.light.direction.x, snapshot.light.direction.y,
@@ -147,12 +158,26 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                                                 light.radiance.z, 0};
         }
         const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
-        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 128;
+        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 144;
         const auto history = context.History().AcquireBuffer(
             "restirgi.temporal", "reservoirs",
             {reservoirBytes, renderlab::rhi::Memory::Device, "", true},
             HistoryRevision(parameters, scene));
-        parameters.options[2] = history.previousValid ? 1.f : 0.f;
+        const auto viewHistory = context.History().AcquireBuffer(
+            "restirgi.temporal", "view", {64, renderlab::rhi::Memory::Device, "", true},
+            HistoryRevision(parameters, scene));
+        parameters.options[2] = history.previousValid && viewHistory.previousValid ? 1.f : 0.f;
+        auto viewUpload = runtime.CreateBuffer(
+            {64, renderlab::rhi::Memory::Upload, "ReSTIRGI.ViewUpload"});
+        std::memcpy(viewUpload->Map().data(), parameters.viewProjection.data(), 64);
+        const auto viewSource = graph.ImportBuffer("ReSTIRGI.ViewUpload", viewUpload,
+                                                   {renderlab::rhi::State::HostWrite, true});
+        auto viewCopy = graph.AddCopyPass("ReSTIRGI.SaveView");
+        viewCopy.ReadBuffer(viewSource);
+        const auto currentView = viewCopy.WriteBuffer(viewHistory.current);
+        viewCopy.Execute([=](renderlab::rendergraph::CopyContext& command)
+                         { command.Copy(viewSource, currentView, 64); });
+        context.History().Publish(currentView);
         auto constants = runtime.CreateBuffer(
             {sizeof(parameters), renderlab::rhi::Memory::Upload, "ReSTIRGI.Parameters"});
         std::memcpy(constants->Map().data(), &parameters, sizeof(parameters));
@@ -164,17 +189,17 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         if (!history.previousValid)
         {
             auto zeros =
-                runtime.CreateBuffer({128, renderlab::rhi::Memory::Upload, "ReSTIRGI.Empty"});
-            std::memset(zeros->Map().data(), 0, 128);
+                runtime.CreateBuffer({144, renderlab::rhi::Memory::Upload, "ReSTIRGI.Empty"});
+            std::memset(zeros->Map().data(), 0, 144);
             const auto source = graph.ImportBuffer("ReSTIRGI.EmptyUpload", zeros,
                                                    {renderlab::rhi::State::HostWrite, true});
             auto empty = graph.CreateBuffer("ReSTIRGI.Empty",
-                                            {128, renderlab::rhi::Memory::Device, "", true});
+                                            {144, renderlab::rhi::Memory::Device, "", true});
             auto clear = graph.AddCopyPass("ReSTIRGI.EmptyHistory");
             clear.ReadBuffer(source);
             empty = clear.WriteBuffer(empty);
             clear.Execute([=](renderlab::rendergraph::CopyContext& command)
-                          { command.Copy(source, empty, 128); });
+                          { command.Copy(source, empty, 144); });
             previous = empty;
         }
         auto pass = graph.AddComputePass("ReSTIRGI.IndirectBaseline");
@@ -190,6 +215,8 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const auto output = pass.WriteTexture("ReSTIRGI.Output");
         const auto reservoirs = pass.WriteBuffer(history.current);
         const auto previousReservoirs = pass.ReadBuffer(previous);
+        const auto previousView = pass.ReadBuffer(viewHistory.previousValid ? viewHistory.previous
+                                                                           : currentView);
         std::array<renderlab::rendergraph::BufferHandle, 5> handles{};
         std::array<renderlab::renderer::BufferBinding, 5> bindings{};
         const auto surfaceBuffers = scene.SurfaceBuffers();
@@ -216,9 +243,10 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 command.BindSampler(11, sampler);
                 command.BindTexture(12, output);
                 command.BindTexture(13, direct);
-                command.BindBuffer(14, reservoirs, 0, reservoirBytes, 128);
+                command.BindBuffer(14, reservoirs, 0, reservoirBytes, 144);
                 command.BindBuffer(15, previousReservoirs, 0,
-                                   history.previousValid ? reservoirBytes : 128, 128);
+                                   history.previousValid ? reservoirBytes : 144, 144);
+                command.BindBuffer(17, previousView, 0, 64, 16);
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
         context.History().Publish(reservoirs);
@@ -300,7 +328,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                     command.BindSampler(11, sampler);
                     command.BindTexture(12, spatialOutput);
                     command.BindTexture(13, spatialDirect);
-                    command.BindBuffer(16, spatialReservoirs, 0, reservoirBytes, 128);
+                    command.BindBuffer(16, spatialReservoirs, 0, reservoirBytes, 144);
                     command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
                 });
             context.SetOutput("ReSTIRGI.SpatialOutput");

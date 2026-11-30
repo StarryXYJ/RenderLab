@@ -132,6 +132,36 @@ int main(int argc, char** argv)
             state = renderlab::rhi::State::Undefined;
             render(4, 0);
             settings.projectSettings = renderlab::renderer::ParseProjectSettings(
+                R"({"version":1,"values":{"restirgi.motion-preview":true,"restirgi.history-diagnostics":true}})");
+            render(4, 0);
+            render(8, 1);
+            renderer.Document().MoveCamera({.1f, 0, 0}, {});
+            const auto motionOutput = renderer.Render(target, state, nullptr, false, {}, settings);
+            runtime->Wait(motionOutput.completion);
+            const auto motionPixels = motionOutput.sceneHdr->Map();
+            const auto motionPitch =
+                renderlab::rhi::TextureRowPitch(width, renderlab::rhi::Format::Rgba32Float);
+            size_t reused = 0, rejected = 0;
+            for (uint32_t y = 0; y < height; ++y)
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    std::array<float, 4> pixel{};
+                    std::memcpy(pixel.data(), motionPixels.data() + y * motionPitch + x * sizeof(pixel),
+                                sizeof(pixel));
+                    if (pixel[0] == 0)
+                        continue;
+                    Require(pixel[1] == 1 && std::isfinite(pixel[0]),
+                            "Motion history was unavailable or nonfinite");
+                    if (pixel[0] > 4)
+                        ++reused;
+                    else
+                        ++rejected;
+                }
+            Require(reused > 0 && rejected > 0, "Motion test needs reused and rejected pixels");
+            std::cout << "Motion preview reused " << reused << ", rejected " << rejected << " pixels\n";
+            light->areaLight->radiance.x += .1f;
+            render(4, 0);
+            settings.projectSettings = renderlab::renderer::ParseProjectSettings(
                 R"({"version":1,"values":{"restirgi.sample-diagnostics":true}})");
             const auto sampleOutput = renderer.Render(target, state, nullptr, false, {}, settings);
             runtime->Wait(sampleOutput.completion);

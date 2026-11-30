@@ -3,6 +3,7 @@
 #include "RectAreaLight.hlsli"
 #include "reservoir.hlsli"
 #include "reconnection.hlsli"
+#include "reprojection.hlsli"
 
 RaytracingAccelerationStructure Scene : register(t0);
 Texture2D<float> Depth : register(t1);
@@ -11,7 +12,8 @@ Texture2D<float4> AlbedoMetallic : register(t3);
 cbuffer Parameters : register(b4)
 {
     row_major float4x4 InverseViewProjection;
-    float4 Camera, LightDirection, LightColor, Options;
+    row_major float4x4 ViewProjection;
+    float4 Camera, LightDirection, LightColor, Options, Mode;
     float4 AreaLights[10];
 };
 #ifdef SPIRV
@@ -22,6 +24,7 @@ Texture2D<float4> Direct : register(t13);
 RWStructuredBuffer<Reservoir> Reservoirs : register(u14);
 StructuredBuffer<Reservoir> PreviousReservoirs : register(t15);
 StructuredBuffer<Reservoir> SpatialReservoirs : register(t16);
+StructuredBuffer<float4> PreviousView : register(t17);
 
 uint Hash(uint x)
 {
@@ -157,6 +160,9 @@ float3 Candidate(float3 position, float3 normal, float4 normalData, float4 mater
     return cosine > 0 ? radiance * diffuse * (RenderLabPi / cosine) : 0;
 }
 
+bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 position, float3 normal,
+                        float4 normalData, float4 material, inout uint state, out float acceptedRatio);
+
 [numthreads(8, 8, 1)]
 void CSMain(uint3 id : SV_DispatchThreadID)
 {
@@ -181,7 +187,8 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float3 normal = SafeNormalize(normalData.xyz);
     uint state = Hash(pixel + (uint)Options.y * 0x632be5ab);
     reservoir.receiver = float4(position, depth);
-    reservoir.receiverNormal = uint4(asuint(normal), 0);
+    reservoir.receiverNormal = uint4(asuint(normal), asuint(normalData.w));
+    reservoir.receiverMaterial = material;
     const uint candidateCount = 4;
     [loop] for (uint i = 0; i < candidateCount; ++i)
     {
@@ -202,7 +209,40 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     }
     reservoir.weights.y = candidateCount;
     if (Options.z > 0)
-        ReservoirMergeSameReceiver(reservoir, PreviousReservoirs[pixel], Random(state));
+    {
+        if (Mode.x <= 0)
+            ReservoirMergeSameReceiver(reservoir, PreviousReservoirs[pixel], Random(state));
+        else
+        {
+            float4x4 oldView = float4x4(PreviousView[0], PreviousView[1], PreviousView[2], PreviousView[3]);
+            int2 oldPixel;
+            if (ReprojectPixel(position, oldView, uint2(width, height), oldPixel))
+            {
+                Reservoir donor = PreviousReservoirs[oldPixel.x + oldPixel.y * width];
+                float3 sourceNormal = asfloat(donor.receiverNormal.xyz);
+                float3 delta = donor.receiver.xyz - position;
+                bool compatible = donor.weights.y > 0 && dot(normal, sourceNormal) > .97 &&
+                                  length(delta) < .1 && abs(dot(delta, normal)) < .02 &&
+                                  all(abs(material - donor.receiverMaterial) < .04) &&
+                                  abs(normalData.w - asfloat(donor.receiverNormal.w)) < .04;
+                if (compatible)
+                {
+                    bool sameView = all(PreviousView[0] == ViewProjection[0]) &&
+                                    all(PreviousView[1] == ViewProjection[1]) &&
+                                    all(PreviousView[2] == ViewProjection[2]) &&
+                                    all(PreviousView[3] == ViewProjection[3]);
+                    if (sameView && oldPixel.x == (int)id.x && oldPixel.y == (int)id.y)
+                        ReservoirMergeSameReceiver(reservoir, donor, Random(state));
+                    else if (donor.weights.x > 0 && donor.contribution.w > 0 && donor.weights.z > 0)
+                    {
+                        float ratio;
+                        ReconnectCandidate(reservoir, donor, position, normal, normalData, material,
+                                           state, ratio);
+                    }
+                }
+            }
+        }
+    }
     float3 indirect = ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
     Reservoirs[pixel] = reservoir;
     if (Options.w > 1.5)
