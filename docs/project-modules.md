@@ -29,7 +29,9 @@
 历史由当前项目场景的 Renderer 持有，按管线、活动相机视图、节点实例和资源 ID 隔离；
 首次使用、描述变化或调用方传入的 `revision` 变化会重建双缓冲。项目负责在相机跳变、
 算法或参数发生不兼容变化时增加 revision；不会自动判断画面历史是否仍有效。最多缓存
-64 组纹理历史，不自动淘汰，且受原生显存预算约束；当前仅支持纹理，不支持 Buffer 历史。
+64 组纹理历史和 64 组 Buffer 历史，不自动淘汰，且受原生显存预算约束。
+`AcquireBuffer` 和 `Publish` 使用相同事务与失效规则，Buffer 使用非空 Device 内存，
+帧间导出为 `ShaderRead`；不支持加速结构存储或 Shader Table。
 返回的 Graph 句柄和事务只能在本帧构图使用，不得跨帧保存。`example.history` 展示基本用法。
 
 项目清单可选 `rendering`，缺失时保持原项目行为：
@@ -117,11 +119,11 @@ C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使�
 文件。`sample/m4/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
 `example.empty` 管线中两个同类型实例的参数；场景覆盖和自动迁移仍未实现。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 4，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 5，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 
-`SceneRenderer` 的 `SceneRenderOptions.projectPipeline` 可指定已注册项目管线，当前只支持 Forward 基底：先构建内置 Forward，再按节点声明顺序插入 Pass，最后构建显示及诊断 Pass。节点通过借用的 Graph 声明资源访问，例如读写 `CameraColor`；Graph 负责依赖、剔除和同步，节点顺序边不会保活无输出的 Pass。节点失败或管线不存在会报告错误，调用方可继续使用内置管线。设备能力声明和其他基底尚未提供。
+`SceneRenderer` 的 `SceneRenderOptions.projectPipeline` 可指定已注册项目管线。旧式节点列表使用 Forward 基底，按节点声明顺序插入 Pass；构图表的基底与输出规则见上文。Graph 负责依赖、剔除和同步，顺序边不会保活无输出的 Pass。节点失败或管线不存在会报告错误；项目自定义设备能力声明尚未提供。
 
 `sample/m4/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。示例把 DLL 放到项目 Library，构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。切换项目仍只是加载已有模块，未实现自动构建或模块热重载。
 

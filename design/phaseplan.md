@@ -231,6 +231,10 @@ RenderLab 的数字控件绑定/卸载回归及托管测试 48/48，CI 正式 2.
   托管 50/50，Editor/Player 双后端示例短测见 `out/experiment-platform/e3-history-{editor,player}`。
   首次 GPU 测试发现 previous 读回后的状态未恢复，修复导出状态后通过。仅支持纹理，
   相机跳变等语义失效由项目递增 revision；不自动淘汰，其他设备未验证。
+- [x] 项目跨帧 Buffer：同纹理事务和身份隔离，使用普通 Device 内存，帧间为 ShaderRead，
+  Graph ABI 升至 5，项目模块需重编。RTX 5060 Release 双后端项目图及模块合约 3/3，
+  GPU 拷贝读回覆盖首帧、前帧、revision 重建、取消及未发布拒绝；其他硬件、特殊
+  加速结构存储及 Shader Table 未验证或不支持。
 - [ ] 逐步开放可复用内置阶段和场景资源；不预设完整 ReSTIR GI 已可实现。
 - [ ] Editor/Player、项目隔离与 DX12/Vulkan 实际输出验证通过后更新文档、按验证切片提交。
 

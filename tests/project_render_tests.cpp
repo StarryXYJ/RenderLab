@@ -1,9 +1,11 @@
 #include "assets/json_io.hpp"
 #include "core/log.hpp"
 #include "project/project.hpp"
+#include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/scene_renderer.hpp"
+#include "rendergraph/pool.hpp"
 #include "rhi/device.hpp"
 #include "rhi/runtime.hpp"
 
@@ -72,6 +74,77 @@ int main(int argc, char** argv)
         {
             auto runtime = device->CreateRuntime();
             runtime->SetAllocationBudget(1024ull * 1024 * 1024);
+            // Exercise buffer contents and transaction rollback on the actual backend.
+            {
+                renderer::ProjectHistoryStore store;
+                rendergraph::Pool pool(*runtime);
+                auto frame = [&](uint32_t value, uint64_t revision, bool cancel)
+                {
+                    rendergraph::Graph graph;
+                    renderer::ProjectHistoryFrame history(store, graph, *runtime, "test", "view");
+                    const auto buffer = history.AcquireBuffer("node", "reservoir", {16}, revision);
+                    if (cancel)
+                        return std::pair{buffer.previousValid, 0u};
+                    auto upload =
+                        runtime->CreateBuffer({16, rhi::Memory::Upload, "history upload"});
+                    std::memcpy(upload->Map().data(), &value, sizeof(value));
+                    auto input = graph.ImportBuffer("input", upload, {rhi::State::HostWrite, true});
+                    auto write = graph.AddCopyPass("write history");
+                    write.ReadBuffer(input);
+                    const auto written = write.WriteBuffer(buffer.current);
+                    write.Execute([=](rendergraph::CopyContext& context)
+                                  { context.Copy(input, written, 16); });
+                    history.Publish(written);
+                    std::shared_ptr<rhi::Buffer> readback;
+                    if (buffer.previousValid)
+                    {
+                        readback =
+                            runtime->CreateBuffer({16, rhi::Memory::Readback, "history readback"});
+                        auto destination =
+                            graph.ImportBuffer("readback", readback, {rhi::State::CopyDest, false});
+                        auto copy = graph.AddCopyPass("read previous");
+                        copy.ReadBuffer(buffer.previous);
+                        destination = copy.WriteBuffer(destination);
+                        copy.Execute([=](rendergraph::CopyContext& context)
+                                     { context.Copy(buffer.previous, destination, 16); });
+                        graph.Export(destination, rhi::State::HostRead);
+                    }
+                    history.ValidateComplete();
+                    graph.Compile();
+                    const auto submission = graph.Execute(pool);
+                    history.Commit(submission.completion);
+                    runtime->Wait(submission.completion);
+                    uint32_t previous = 0;
+                    if (readback)
+                        std::memcpy(&previous, readback->Map().data(), sizeof(previous));
+                    return std::pair{buffer.previousValid, previous};
+                };
+                Require(!frame(11, 0, false).first, "First buffer history must be cold");
+                Require(frame(22, 0, false) == std::pair{true, 11u},
+                        "Buffer history lost previous data");
+                Require(!frame(99, 1, true).first, "Changed revision should be cold");
+                Require(frame(33, 0, false) == std::pair{true, 22u},
+                        "Cancelled frame changed buffer history");
+                Require(!frame(44, 1, false).first, "Buffer revision did not reset history");
+                Require(frame(55, 1, false) == std::pair{true, 44u},
+                        "Reset buffer did not persist");
+                {
+                    rendergraph::Graph graph;
+                    renderer::ProjectHistoryFrame history(store, graph, *runtime, "test", "view");
+                    Fails([&]
+                          { history.AcquireBuffer("node", "invalid", {16, rhi::Memory::Upload}); },
+                          "ordinary nonempty device memory");
+                    const auto buffer = history.AcquireBuffer("node", "reservoir", {16}, 1);
+                    Require(buffer.previousValid, "Existing buffer history disappeared");
+                    Fails([&] { history.AcquireBuffer("node", "reservoir", {16}, 1); },
+                          "acquired twice");
+                    Fails([&] { history.Publish(buffer.current); }, "written buffer version");
+                    Fails([&] { history.ValidateComplete(); }, "buffer was not published");
+                }
+                Require(frame(66, 1, false) == std::pair{true, 55u},
+                        "Rejected buffer frame changed history");
+                runtime->WaitIdle();
+            }
             {
                 auto modules = std::make_shared<renderer::ProjectModules>(
                     std::vector<std::filesystem::path>{modulePath});
