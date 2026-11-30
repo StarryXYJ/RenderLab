@@ -18,6 +18,7 @@ struct Options
     std::string logPath = "logs/renderlab.log";
     std::string reportPath;
     std::string projectPath;
+    std::string scene;
     std::string outputPath = "out/m1";
     std::string quality = "scene", view = "final", pipeline = "forward", profilePath;
     bool pipelineExplicit = false;

@@ -14,9 +14,9 @@
     "validation": "off"
   },
   "cases": [
-    {"name": "pbr", "project": "../m4/Pbr.rlproject"},
-    {"name": "pbr-diagnostics", "project": "../m4/Pbr.rlproject", "cpuProfiling": true},
-    {"name": "shadow", "project": "../m4/Shadow.rlproject"},
-    {"name": "raytracing", "project": "../m4/RayTracing.rlproject", "pipeline": "raytracing"}
+    {"name": "pbr", "project": "../Scenes/RenderLab.rlproject", "scene": "Pbr.scene"},
+    {"name": "pbr-diagnostics", "project": "../Scenes/RenderLab.rlproject", "scene": "Pbr.scene", "cpuProfiling": true},
+    {"name": "shadow", "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene"},
+    {"name": "raytracing", "project": "../Scenes/RenderLab.rlproject", "scene": "RayTracing.scene", "pipeline": "raytracing"}
   ]
 }

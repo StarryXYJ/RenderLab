@@ -84,6 +84,12 @@ Options ParseOptions(std::span<const std::string_view> arguments)
             if (options.projectPath.empty())
                 throw std::invalid_argument("--project cannot be empty");
         }
+        else if (arg == "--scene")
+        {
+            options.scene = value();
+            if (options.scene.empty())
+                throw std::invalid_argument("--scene cannot be empty");
+        }
         else if (arg == "--report")
         {
             options.reportPath = value();
@@ -231,6 +237,9 @@ Options ParseOptions(std::span<const std::string_view> arguments)
         throw std::invalid_argument("--frames requires a window");
     if (options.sceneTest && options.projectPath.empty())
         throw std::invalid_argument("--scene-test requires --project");
+    if (!options.scene.empty() && (options.projectPath.empty() || options.sceneTest))
+        throw std::invalid_argument(
+            "--scene requires --project and cannot be used with --scene-test");
     if (!options.width || !options.height || options.width > 16384 || options.height > 16384)
         throw std::invalid_argument("--width and --height must be in [1,16384]");
     if (options.quality != "scene" && options.quality != "low" && options.quality != "medium" &&
@@ -298,6 +307,7 @@ std::string_view Usage()
            "  --output PATH               Acceptance images and data (default: out/m1)\n"
            "  --scene-test               Check the M4 reference scene (--project required)\n"
            "  --project FILE             Load a project scene using Forward PBR/HDR\n"
+           "  --scene ID|PATH            Scene asset ID or path relative to Assets\n"
            "  --width N --height N        Scene output size (default: 1280x720)\n"
            "  --gpu-budget-mib N          Tracked allocation limit (scene default: 2048 MiB)\n"
            "  --quality scene|low|medium|high  Scene shadows, or 128/512/1024 resolution\n"

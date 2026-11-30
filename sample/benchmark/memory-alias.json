@@ -58,7 +58,7 @@
     },
     {
       "name": "shadow257-t1-a0",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 1,
@@ -67,7 +67,7 @@
     },
     {
       "name": "shadow257-t1-a1",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 1,
@@ -76,7 +76,7 @@
     },
     {
       "name": "shadow257-t4-a0",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 4,
@@ -85,7 +85,7 @@
     },
     {
       "name": "shadow257-t4-a1",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 257,
       "height": 193,
       "recordingThreads": 4,
@@ -94,7 +94,7 @@
     },
     {
       "name": "shadow720-t1-a0",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 1,
@@ -103,7 +103,7 @@
     },
     {
       "name": "shadow720-t1-a1",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 1,
@@ -112,7 +112,7 @@
     },
     {
       "name": "shadow720-t4-a0",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 4,
@@ -121,7 +121,7 @@
     },
     {
       "name": "shadow720-t4-a1",
-      "project": "../m4/Shadow.rlproject",
+      "project": "../Scenes/RenderLab.rlproject", "scene": "Shadow.scene",
       "width": 1280,
       "height": 720,
       "recordingThreads": 4,

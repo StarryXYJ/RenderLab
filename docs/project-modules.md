@@ -16,7 +16,7 @@
 构图 Context 的 `Project()` 提供本项目的根目录和资源路径，`ShaderTarget()` 标识当前设备
 所需的 DXIL 或 SPIR-V，`Scene()` 是当前场景的只读提取快照。它们只在当前构图回调中借用；
 延迟回调必须按值捕获所需数据。项目可按需链接 `renderlab_shader` 编译自己的 HLSL，
-`sample/m4/ExperimentSource/shaders/experiment.hlsl` 展示读取 Deferred 的
+`sample/Experiment/ExperimentSource/shaders/experiment.hlsl` 展示读取 Deferred 的
 `GBuffer.AlbedoMetallic`、项目参数和跨帧纹理历史的 Compute 节点；后续帧增加可见的红色
 时序信号，以便观察历史复用。示例 revision 包含参数、视图矩阵和实例身份/变换，不能
 检测材质或几何文件原地变化，项目必须自行决定所有语义失效条件。示例首次使用时同步编译，之后由 `HotComputePipeline` 跟踪 HLSL 入口和 include，在后台编译候选；布局兼容且项目图成功提交后切换，失败保留旧程序。Editor 对当前项目管线轮询并在候选就绪时请求新帧，错误写入日志；暂停时等待恢复或单步。Player 在示例构图时轮询。此能力目前仅覆盖接入该接口的 Compute Shader，布局变更须重建项目管线。`example.rayquery` 使用 Ray Tracing
@@ -35,7 +35,7 @@ Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项
 `CameraDepth` 和显示资源，尚未开放通用的可组合内置阶段；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
 尚未接入 Editor 配置验证；设备与场景能力仍按所选基底验证。接口与模块继续要求同一构建的 C++ ABI；回调不得抛出
-异常，应以返回值和错误缓冲报告失败。`sample/m4/ExperimentSource/experiment.cpp` 的
+异常，应以返回值和错误缓冲报告失败。`sample/Experiment/ExperimentSource/experiment.cpp` 的
 `example.empty` 示例使用空基底及项目设置，并可在 Editor 管线列表中选择。
 
 项目 C++ 构图回调可包含 `renderer/project_history.hpp`，通过 `context.History()` 获取当前
@@ -134,7 +134,7 @@ C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使�
 获取对应实例字段。项目负责让 C# 注册的管线、实例、schema 版本和 C++ 读取使用相同 ID；
 目前不会自动发现 C++ 函数中的节点实例。相同实例 ID 的不同 schema 版本被拒绝，而不是
 静默使用默认值。Player 不运行 C# DTO，读取项目默认 JSON：新增节点时须同时更新或导出该
-文件。`sample/m4/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
+文件。`sample/Experiment/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
 `example.empty` 管线中两个同类型实例的参数。
 
 Editor 的 Project settings 面板提供 Scene override 开关：关闭时编辑项目个人值；开启时
@@ -157,6 +157,6 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 
 `SceneRenderer` 的 `SceneRenderOptions.projectPipeline` 可指定已注册项目管线。旧式节点列表使用 Forward 基底，按节点声明顺序插入 Pass；构图表的基底与输出规则见上文。Graph 负责依赖、剔除和同步，顺序边不会保活无输出的 Pass。节点失败或管线不存在会报告错误；项目自定义设备能力声明尚未提供。
 
-`sample/m4/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。切换项目仍只是加载已有模块，未实现自动构建或模块热重载。
+`sample/Experiment/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。切换项目仍只是加载已有模块，未实现自动构建或模块热重载。
 
 独立 DLL 的图执行测试在 `tests/project_render_fixture.cpp`；注册测试在 `tests/project_module_fixture.cpp`。构建 `renderlab_project_render_tests`、`renderlab_project_module_tests` 后，运行 `ctest -R "^(project_module.contracts|gpu\.(dx12|vulkan)\.project_render)$" --output-on-failure`。

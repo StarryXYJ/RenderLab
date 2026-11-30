@@ -15,9 +15,9 @@
     "cpuProfiling": true
   },
   "cases": [
-    {"name": "pbr_720", "project": "../m4/Pbr.rlproject"},
-    {"name": "pbr_257", "project": "../m4/Pbr.rlproject", "width": 257, "height": 193},
-    {"name": "pbr_brdf", "project": "../m4/Pbr.rlproject", "view": "brdf"},
-    {"name": "main_720", "project": "../m4/RenderLab.rlproject"}
+    {"name": "pbr_720", "project": "../Scenes/RenderLab.rlproject", "scene": "Pbr.scene"},
+    {"name": "pbr_257", "project": "../Scenes/RenderLab.rlproject", "scene": "Pbr.scene", "width": 257, "height": 193},
+    {"name": "pbr_brdf", "project": "../Scenes/RenderLab.rlproject", "scene": "Pbr.scene", "view": "brdf"},
+    {"name": "main_720", "project": "../Scenes/RenderLab.rlproject", "scene": "Main.scene"}
   ]
 }

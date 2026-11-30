@@ -58,7 +58,7 @@ def load_suite(config_path, args):
         raise ValueError("Backends must be distinct dx12/vulkan values")
     defaults = {"seconds": 10, "warmupSeconds": 2, "warmupFrames": 5, "width": 1280, "height": 720,
                 "quality": "medium", "view": "final", "validation": "off", "cpuProfiling": False,
-                "pipeline": "forward", "submission": "direct", "recordingThreads": 1, "asyncCompute": False, "memoryAlias": False}
+                "pipeline": "forward", "submission": "direct", "recordingThreads": 1, "asyncCompute": False, "memoryAlias": False, "scene": ""}
     if set(config.get("defaults", {})) - set(defaults):
         raise ValueError("Unknown benchmark defaults")
     defaults.update(config.get("defaults", {}))
@@ -85,6 +85,8 @@ def load_suite(config_path, args):
             raise ValueError("memoryAlias requires a boolean")
         if not isinstance(case["asyncCompute"], bool):
             raise ValueError("asyncCompute requires a boolean")
+        if not isinstance(case["scene"], str):
+            raise ValueError("scene requires an asset ID or Assets-relative path")
         if case["pipeline"] not in ("forward", "deferred", "raytracing") or case["submission"] not in ("direct", "indexed-direct", "cpu-indirect", "gpu-culled"):
             raise ValueError("Invalid pipeline/submission")
         bounded(case["seconds"], .001, 3600, "seconds")
@@ -136,6 +138,8 @@ def validate_case(report, case, backend):
         raise ValueError("Recorded settings disagree with requested memoryAlias")
     if report.get("asyncCompute", False) != case.get("asyncCompute", False):
         raise ValueError("Recorded settings disagree with requested asyncCompute")
+    if report.get("scene", "") != case.get("scene", ""):
+        raise ValueError("Recorded settings disagree with requested scene")
     budgets = {"requestedFrames": 0, "requestedSeconds": case["seconds"],
                "requestedWarmupFrames": case["warmupFrames"], "requestedWarmupSeconds": case["warmupSeconds"]}
     if (any(report[key] != value for key, value in expected.items()) or
@@ -178,6 +182,8 @@ def run_suite(config_path, output, args):
                            "--output", str(directory / "capture"), "--report", str(capability), "--log", str(directory / "player.log")]
                 if case["cpuProfiling"]:
                     command.append("--cpu-profile")
+                if case["scene"]:
+                    command.extend(["--scene", case["scene"]])
                 if case["memoryAlias"]:
                     command.append("--memory-alias")
                 if case["asyncCompute"]:

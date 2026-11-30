@@ -47,9 +47,9 @@ GBuffer bandwidth for shared screen-space lighting work.
 ```powershell
 cmake --build --preset windows-debug --target renderlab_sandbox
 out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --headless --validation on `
-  --pipeline deferred --project sample/m4/Pbr.rlproject --width 640 --height 360
+  --pipeline deferred --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --width 640 --height 360
 out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --headless --validation on `
-  --pipeline deferred --project sample/m4/Pbr.rlproject --width 640 --height 360
+  --pipeline deferred --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --width 640 --height 360
 ```
 
 The standard `--debug-panel` shows the Pipeline choice at the top of the window. Changes apply to

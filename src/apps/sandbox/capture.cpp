@@ -22,7 +22,7 @@ void CaptureScene(rhi::Runtime& runtime, const rhi::Device& device, const Option
     std::filesystem::create_directories(output);
     renderer::SceneRenderer scene(
         runtime, options.backend == "dx12" ? shader::Target::Dxil : shader::Target::Spirv,
-        std::filesystem::path(platform::Utf8ToWide(options.projectPath)), shaders);
+        std::filesystem::path(platform::Utf8ToWide(options.projectPath)), shaders, options.scene);
     auto target = runtime.CreateTexture(
         {options.width, options.height, rhi::Format::Rgba8Srgb, false, true, "Capture.Display"});
     auto settings = RenderOptions(options);

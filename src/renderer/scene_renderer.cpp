@@ -257,7 +257,9 @@ struct SceneRenderer::Impl
     scene::Snapshot snapshot;
     static std::filesystem::path ScenePath(const assets::Database& database, const std::string& id)
     {
-        const auto& entry = database.Get(id);
+        const auto& entry = project::ValidId(id)
+                                ? database.Get(id)
+                                : database.AtPath(database.GetProject().ResolveAssetPath(id));
         if (entry.path.extension() != ".scene")
             throw std::invalid_argument("Selected asset is not a scene");
         return entry.path;

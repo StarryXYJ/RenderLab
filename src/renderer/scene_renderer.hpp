@@ -160,7 +160,7 @@ struct RaySceneStatistics
 class SceneRenderer final
 {
 public:
-    /// @brief Loads the project, compiles scene shaders and synchronously uploads static assets.
+    /// @brief Loads a scene by asset ID or Assets-relative path; empty selects the start scene.
     SceneRenderer(rhi::Runtime&, shader::Target, const std::filesystem::path& project,
                   const std::filesystem::path& engineShaders, std::string_view sceneId = {},
                   std::shared_ptr<const ProjectModules> modules = {});

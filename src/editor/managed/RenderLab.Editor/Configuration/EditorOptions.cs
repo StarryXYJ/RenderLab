@@ -11,12 +11,12 @@ public sealed record EditorOptions(string Backend, string Project, string Shader
     internal static EditorOptions Parse(string[] args)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root != null && !File.Exists(Path.Combine(root.FullName, "sample/m4/RayTracing.rlproject")))
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "sample/Scenes/RenderLab.rlproject")))
         {
             root = root.Parent;
         }
         var backend = "dx12";
-        var project = root == null ? "" : Path.Combine(root.FullName, "sample/m4/RayTracing.rlproject");
+        var project = root == null ? "" : Path.Combine(root.FullName, "sample/Scenes/RenderLab.rlproject");
         var shaders = Path.Combine(AppContext.BaseDirectory, "shaders");
         string? output = null;
         var smoke = false;

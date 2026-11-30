@@ -115,7 +115,8 @@ void RunRendering(platform::Window* window, rhi::Device& device, rhi::Runtime& r
     else
         scene = std::make_unique<renderer::SceneRenderer>(
             runtime, options.backend == "dx12" ? shader::Target::Dxil : shader::Target::Spirv,
-            std::filesystem::path(platform::Utf8ToWide(options.projectPath)), shaderRoot);
+            std::filesystem::path(platform::Utf8ToWide(options.projectPath)), shaderRoot,
+            options.scene);
     auto swapchain = runtime.CreateSwapchain(window->GetNativeSurface(), window->GetState().width,
                                              window->GetState().height);
     if (demo)

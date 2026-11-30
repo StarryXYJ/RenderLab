@@ -241,12 +241,24 @@ if(RENDERLAB_DX12_MEMORY_ALLOCATOR)
     install(FILES "${d3d12ma_SOURCE_DIR}/LICENSE.txt" DESTINATION licenses RENAME D3D12MA-LICENSE.txt)
     install(FILES "${d3d12ma_SOURCE_DIR}/NOTICES.txt" DESTINATION licenses RENAME D3D12MA-NOTICES.txt)
 endif()
-install(DIRECTORY sample/m4/Assets DESTINATION project)
-install(FILES sample/m4/RenderLab.rlproject sample/m4/Pbr.rlproject sample/m4/Shadow.rlproject
-    sample/m4/RayTracing.rlproject sample/m4/PathTracingGallery.rlproject DESTINATION project)
-install(FILES sample/m4/PathTracing-README.txt DESTINATION .)
+install(DIRECTORY sample/Scenes/Assets DESTINATION project)
+install(FILES sample/Scenes/RenderLab.rlproject DESTINATION project)
+install(FILES sample/Scenes/PathTracing-README.txt DESTINATION .)
 
 if(BUILD_TESTING)
+    # Fixed start scenes are test fixtures, generated outside the two sample projects.
+    set(sample_fixture_dir "${CMAKE_BINARY_DIR}/sample-scenes")
+    file(MAKE_DIRECTORY "${sample_fixture_dir}")
+    file(COPY "${CMAKE_SOURCE_DIR}/sample/Scenes/Assets" DESTINATION "${sample_fixture_dir}")
+    foreach(scene IN ITEMS CornellBox PathTracingGallery Pbr RenderLab Shadow)
+        configure_file("${CMAKE_SOURCE_DIR}/tests/fixtures/sample-scenes/${scene}.rlproject"
+            "${sample_fixture_dir}/${scene}.rlproject" COPYONLY)
+    endforeach()
+    configure_file("${CMAKE_SOURCE_DIR}/sample/Scenes/RenderLab.rlproject"
+        "${sample_fixture_dir}/RayTracing.rlproject" COPYONLY)
+    add_custom_target(renderlab_sample_fixtures ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/sample/Scenes/Assets"
+            "${sample_fixture_dir}/Assets" VERBATIM)
     foreach(variant RANGE 0 11)
         add_library(renderlab_project_fixture_${variant} SHARED tests/project_module_fixture.cpp)
         target_include_directories(renderlab_project_fixture_${variant} PRIVATE src)
@@ -432,7 +444,7 @@ if(BUILD_TESTING)
         renderlab_samples nlohmann_json::nlohmann_json)
     add_dependencies(renderlab_surface_tests renderlab_scene_shaders)
     add_test(NAME surface.contracts COMMAND renderlab_surface_tests cpu
-        ${CMAKE_SOURCE_DIR}/sample/m4/Shadow.rlproject ${CMAKE_SOURCE_DIR}/shaders
+        ${sample_fixture_dir}/Shadow.rlproject ${CMAKE_SOURCE_DIR}/shaders
         ${CMAKE_BINARY_DIR}/surface/cpu)
     add_executable(renderlab_pbr_tests tests/pbr_tests.cpp)
     target_link_libraries(renderlab_pbr_tests PRIVATE renderlab_options renderlab_renderer
@@ -445,7 +457,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_pix>
             $<TARGET_FILE_DIR:renderlab_pbr_tests> VERBATIM)
     add_test(NAME pbr.contracts COMMAND renderlab_pbr_tests cpu
-        ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject ${CMAKE_SOURCE_DIR}/shaders
+        ${sample_fixture_dir}/Pbr.rlproject ${CMAKE_SOURCE_DIR}/shaders
         ${CMAKE_BINARY_DIR}/pbr/cpu)
     set_tests_properties(pbr.contracts PROPERTIES TIMEOUT 90)
     add_executable(renderlab_content_tests tests/content_tests.cpp)
@@ -455,7 +467,7 @@ if(BUILD_TESTING)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:renderlab_dxc>
             $<TARGET_FILE_DIR:renderlab_content_tests> VERBATIM)
     add_test(NAME content.contracts COMMAND renderlab_content_tests
-        ${CMAKE_SOURCE_DIR}/sample/m4/RenderLab.rlproject ${CMAKE_BINARY_DIR}/content-tests
+        ${sample_fixture_dir}/RenderLab.rlproject ${CMAKE_BINARY_DIR}/content-tests
         ${CMAKE_SOURCE_DIR}/shaders)
     set_tests_properties(content.contracts PROPERTIES TIMEOUT 60)
     add_executable(renderlab_rendergraph_tests tests/rendergraph_tests.cpp)
@@ -499,26 +511,26 @@ if(BUILD_TESTING)
         foreach(backend IN ITEMS dx12 vulkan)
             add_test(NAME gpu.${backend}.project_render COMMAND renderlab_project_render_tests
                 ${backend} $<TARGET_FILE:renderlab_project_render_fixture>
-                ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject ${CMAKE_SOURCE_DIR}/shaders
+                ${sample_fixture_dir}/Pbr.rlproject ${CMAKE_SOURCE_DIR}/shaders
                 ${CMAKE_BINARY_DIR}/project-render/${backend})
             set_tests_properties(gpu.${backend}.project_render PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
             add_test(NAME gpu.${backend}.alias COMMAND renderlab_alias_tests ${backend}
                 ${CMAKE_BINARY_DIR}/alias/${backend})
             set_tests_properties(gpu.${backend}.alias PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 90)
             add_test(NAME gpu.${backend}.raster_area_light COMMAND renderlab_raster_area_light_tests
-                ${backend} ${CMAKE_SOURCE_DIR}/sample/m4/CornellBox.rlproject
+                ${backend} ${sample_fixture_dir}/CornellBox.rlproject
                 ${CMAKE_SOURCE_DIR}/shaders ${CMAKE_BINARY_DIR}/raster-area-light/${backend})
             set_tests_properties(gpu.${backend}.raster_area_light PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
             add_test(NAME gpu.${backend}.area_light_render COMMAND renderlab_area_light_render_tests
-                ${backend} ${CMAKE_SOURCE_DIR}/sample/m4/CornellBox.rlproject
+                ${backend} ${sample_fixture_dir}/CornellBox.rlproject
                 ${CMAKE_SOURCE_DIR}/shaders ${CMAKE_BINARY_DIR}/area-light-render/${backend})
             set_tests_properties(gpu.${backend}.area_light_render PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 240)
             add_test(NAME gpu.${backend}.area_light_reflection COMMAND renderlab_area_light_reflection_tests
-                ${backend} ${CMAKE_SOURCE_DIR}/sample/m4/CornellBox.rlproject
+                ${backend} ${sample_fixture_dir}/CornellBox.rlproject
                 ${CMAKE_SOURCE_DIR}/shaders ${CMAKE_BINARY_DIR}/area-light-reflection/${backend})
             set_tests_properties(gpu.${backend}.area_light_reflection PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
             add_test(NAME gpu.${backend}.area_light_history COMMAND renderlab_area_light_history_tests
-                ${backend} ${CMAKE_SOURCE_DIR}/sample/m4/RayTracing.rlproject
+                ${backend} ${sample_fixture_dir}/RayTracing.rlproject
                 ${CMAKE_SOURCE_DIR}/shaders ${CMAKE_BINARY_DIR}/area-light-history/${backend})
             set_tests_properties(gpu.${backend}.area_light_history PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
             add_test(NAME gpu.${backend}.area_shadow_filter COMMAND renderlab_area_shadow_filter_tests
@@ -534,7 +546,7 @@ if(BUILD_TESTING)
                 ${CMAKE_BINARY_DIR}/rect-area/${backend})
             set_tests_properties(gpu.${backend}.rect_area_light PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 90)
             add_test(NAME gpu.${backend}.indexed_scene COMMAND renderlab_indexed_scene_tests ${backend}
-                ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject ${CMAKE_SOURCE_DIR}/sample/m4/Shadow.rlproject
+                ${sample_fixture_dir}/Pbr.rlproject ${sample_fixture_dir}/Shadow.rlproject
                 ${CMAKE_SOURCE_DIR}/shaders ${CMAKE_BINARY_DIR}/indexed-scene/${backend})
             set_tests_properties(gpu.${backend}.indexed_scene PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 180)
             add_test(NAME gpu.${backend}.descriptor_array COMMAND renderlab_descriptor_array_tests
@@ -548,65 +560,65 @@ if(BUILD_TESTING)
             set_tests_properties(gpu.${backend}.render_state PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 60)
             add_test(NAME gpu.${backend}.tools_window COMMAND renderlab_sandbox
                 --backend ${backend} --validation on --window-test --debug-panel --fixed-camera
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/Shadow.rlproject
+                --project ${sample_fixture_dir}/Shadow.rlproject
                 --width 640 --height 360 --quality medium
                 --profile ${CMAKE_BINARY_DIR}/tools/${backend}-window.json
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-tools-window.log)
             add_test(NAME gpu.${backend}.player COMMAND renderlab_player
                 --backend ${backend} --validation on --headless --benchmark 3
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/Shadow.rlproject
+                --project ${sample_fixture_dir}/Shadow.rlproject
                 --width 257 --height 193 --quality low --view shadow
                 --profile ${CMAKE_BINARY_DIR}/tools/${backend}-player.json
                 --output ${CMAKE_BINARY_DIR}/tools/player
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-player.log)
             set_tests_properties(gpu.${backend}.tools_window gpu.${backend}.player PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 90)
             add_test(NAME gpu.${backend}.surface COMMAND renderlab_surface_tests ${backend}
-                ${CMAKE_SOURCE_DIR}/sample/m4/Shadow.rlproject ${CMAKE_SOURCE_DIR}/shaders
+                ${sample_fixture_dir}/Shadow.rlproject ${CMAKE_SOURCE_DIR}/shaders
                 ${CMAKE_BINARY_DIR}/surface/${backend})
             set_tests_properties(gpu.${backend}.surface PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
             add_test(NAME gpu.${backend}.surface_window COMMAND renderlab_sandbox
                 --backend ${backend} --validation on --window-test
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/Shadow.rlproject
+                --project ${sample_fixture_dir}/Shadow.rlproject
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-surface-window.log)
             set_tests_properties(gpu.${backend}.surface_window PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 60)
             add_test(NAME gpu.${backend}.pbr_window COMMAND renderlab_sandbox
                 --backend ${backend} --validation on --window-test
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject
+                --project ${sample_fixture_dir}/Pbr.rlproject
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-pbr-window.log)
             set_tests_properties(gpu.${backend}.pbr_window PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 60)
             add_test(NAME gpu.${backend}.deferred COMMAND renderlab_sandbox
                 --backend ${backend} --headless --validation on --pipeline deferred
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject
+                --project ${sample_fixture_dir}/Pbr.rlproject
                 --width 640 --height 360 --quality medium
                 --output ${CMAKE_BINARY_DIR}/deferred
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-deferred.log)
             set_tests_properties(gpu.${backend}.deferred PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 90)
             add_test(NAME gpu.${backend}.ray_query_scene COMMAND renderlab_sandbox
                 --backend ${backend} --headless --validation on --scene-test --pipeline raytracing
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject
+                --project ${sample_fixture_dir}/Pbr.rlproject
                 --output ${CMAKE_BINARY_DIR}/ray-query-scene
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-ray-query-scene.log)
             set_tests_properties(gpu.${backend}.ray_query_scene PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 480)
             add_test(NAME gpu.${backend}.reflections COMMAND renderlab_sandbox
                 --backend ${backend} --headless --validation on --scene-test --pipeline raytracing
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/RayTracing.rlproject
+                --project ${sample_fixture_dir}/RayTracing.rlproject
                 --output ${CMAKE_BINARY_DIR}/reflections
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-reflections.log)
             set_tests_properties(gpu.${backend}.reflections PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 480)
             add_test(NAME gpu.${backend}.reflection_window COMMAND renderlab_sandbox
                 --backend ${backend} --validation on --frames 16 --debug-panel --fixed-camera
-                --pipeline raytracing --project ${CMAKE_SOURCE_DIR}/sample/m4/RayTracing.rlproject
+                --pipeline raytracing --project ${sample_fixture_dir}/RayTracing.rlproject
                 --width 1920 --height 1080
                 --profile ${CMAKE_BINARY_DIR}/tools/${backend}-reflection-window.json
                 --log ${CMAKE_BINARY_DIR}/logs/${backend}-reflection-window.log)
             set_tests_properties(gpu.${backend}.reflection_window PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 90)
             add_test(NAME gpu.${backend}.pbr COMMAND renderlab_pbr_tests ${backend}
-                ${CMAKE_SOURCE_DIR}/sample/m4/Pbr.rlproject ${CMAKE_SOURCE_DIR}/shaders
+                ${sample_fixture_dir}/Pbr.rlproject ${CMAKE_SOURCE_DIR}/shaders
                 ${CMAKE_BINARY_DIR}/pbr/${backend})
             set_tests_properties(gpu.${backend}.pbr PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 120)
             add_test(NAME gpu.${backend}.scene COMMAND renderlab_sandbox
                 --backend ${backend} --headless --validation on --scene-test
-                --project ${CMAKE_SOURCE_DIR}/sample/m4/RenderLab.rlproject
+                --project ${sample_fixture_dir}/RenderLab.rlproject
                 --output ${CMAKE_BINARY_DIR}/scene --log ${CMAKE_BINARY_DIR}/logs/${backend}-scene.log)
             set_tests_properties(gpu.${backend}.scene PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 90)
             add_test(NAME gpu.${backend}.graph COMMAND renderlab_sandbox

@@ -5,17 +5,16 @@ RenderLab 支持 Windows x64，使用 C++20、MSVC、Windows SDK、CMake 和 Nin
 路径追踪入口（要求支持 TraceRays 和 Ray Query 的设备）：
 
 ```powershell
-./out/build/m5-release/renderlab_player.exe --backend dx12 --headless --validation on --project sample/m4/RayTracing.rlproject --pipeline pathtracing --width 640 --height 360 --benchmark 64 --warmup-frames 8 --output out/path-tracing --profile out/path-tracing/report.json
+./out/build/m5-release/renderlab_player.exe --backend dx12 --headless --validation on --project sample/Scenes/RenderLab.rlproject --scene RayTracing.scene --pipeline pathtracing --width 640 --height 360 --benchmark 64 --warmup-frames 8 --output out/path-tracing --profile out/path-tracing/report.json
 ```
 
 可将 `--backend` 改为 `vulkan`。此版本只支持不透明、非 Masked 的内置 Lit/Unlit 材质，最多四段路径；不支持透明或通用面光源采样。默认启用有偏显示滤波，`--denoise off` 查看未滤波累积；实验开关 `--path-hdr-normalize on` 在空间降噪开启时使用 HDR 压缩域间接光滤波，编辑器中对应 Render Settings → Ray tracing → Path HDR filter（默认关闭），细节和验证范围见 [降噪记录](../docs/performance/m8-path-denoise.md) 与 [阶段计划](../design/phaseplan.md)。
 
-安装包中包含 `project/RayTracing.rlproject` 和 26 实例的
-`project/PathTracingGallery.rlproject`；从安装目录运行以下命令可打开窗口，详细操作和依赖见
+安装包中包含 `project/RenderLab.rlproject` 和 26 实例的 PathTracingGallery 场景；从安装目录运行以下命令可打开窗口，详细操作和依赖见
 安装目录 `PathTracing-README.txt`。
 
 ```powershell
-./renderlab_player.exe --backend dx12 --project project/PathTracingGallery.rlproject --pipeline pathtracing
+./renderlab_player.exe --backend dx12 --project project/RenderLab.rlproject --scene PathTracingGallery.scene --pipeline pathtracing
 ```
 
 ## 工具链
@@ -160,7 +159,7 @@ ISPC 的 gather/scatter 性能提示保留；`cmake --install` 复制 ISPC 许�
 ```powershell
 ctest --test-dir out/build/m5-release -R 'memory.contracts|rendergraph.contracts' --output-on-failure
 ctest --test-dir out/build/m5-release -R 'gpu\.(dx12|vulkan)\.(alias|rhi)$' --output-on-failure
-./out/build/m5-release/renderlab_player.exe --backend dx12 --headless --validation on --project sample/m4/Pbr.rlproject --width 640 --height 360 --benchmark 8 --warmup-frames 8 --output out/memory-probe --profile out/memory-probe/report.json
+./out/build/m5-release/renderlab_player.exe --backend dx12 --headless --validation on --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --width 640 --height 360 --benchmark 8 --warmup-frames 8 --output out/memory-probe --profile out/memory-probe/report.json
 ```
 
 另以 Debug 和 Vulkan 运行同一入口；GPU 用例要求 `RENDERLAB_GPU_TESTS=ON`。
@@ -249,7 +248,7 @@ Release 替换构建目录；测试要求支持多条间接、Count 与非零 fi
 
 实际场景可添加 `--submission indexed-direct` 或 `--submission cpu-indirect`，与
 `--pipeline forward|deferred|raytracing` 独立组合；默认 `--submission direct` 保留原始基线。
-例如 `renderlab_sandbox.exe --backend vulkan --headless --validation on --project sample/m4/Pbr.rlproject --submission cpu-indirect --output out/indexed`。
+例如 `renderlab_sandbox.exe --backend vulkan --headless --validation on --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --submission cpu-indirect --output out/indexed`。
 场景专项为 `renderlab_indexed_scene_tests` / `gpu.dx12.indexed_scene` / `gpu.vulkan.indexed_scene`，
 支持范围、容量与内存边界见 [GPU Driven](../docs/gpu-driven.md#场景索引基线)。
 
@@ -313,9 +312,9 @@ ctest --test-dir out/build/windows-debug -R 'rendergraph.contracts|gpu.*.graph' 
 构建 Sandbox 会同步内置库到 exe 附近 shaders/RenderLab；修改 HLSL 后重新构建即可更新，不需要修改 C++ 来触发链接。
 
 ```powershell
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/m4/RenderLab.rlproject
-./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/m4/RenderLab.rlproject
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --headless --validation on --project sample/m4/RenderLab.rlproject --output out/m4
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/Scenes/RenderLab.rlproject --scene Main.scene
+./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/Scenes/RenderLab.rlproject --scene Main.scene
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --headless --validation on --project sample/Scenes/RenderLab.rlproject --scene Main.scene --output out/m4
 ctest --test-dir out/build/windows-debug -R 'content.contracts|gpu.*.scene' --output-on-failure
 ```
 
@@ -328,9 +327,9 @@ Deferred 与 Forward 可用同一 Scene 项目切换；窗口内启动 `--debug-
 ```powershell
 cmake --build --preset windows-debug --target renderlab_sandbox
 out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --headless --validation on `
-  --pipeline deferred --project sample/m4/Pbr.rlproject --width 640 --height 360
+  --pipeline deferred --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --width 640 --height 360
 out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --headless --validation on `
-  --pipeline deferred --project sample/m4/Pbr.rlproject --width 640 --height 360
+  --pipeline deferred --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --width 640 --height 360
 ```
 
 GBuffer 格式、深度重建、透明材质路径和限制见 [Deferred Pipeline](../docs/deferred-pipeline.md)。菜单只列出当前已实现的组合；Path Tracing 与 Forward+ 在各自阶段完成后再加入。
@@ -338,7 +337,7 @@ GBuffer 格式、深度重建、透明材质路径和限制见 [Deferred Pipelin
 参考项目包含原创 Cube/Sphere glTF、棋盘纹理、项目 Copper Shader/材质、父子对象和两个方向光；只选 UUID 最小的启用光。远处立方体用于剔除验证。数据格式与范围见 [M4 场景](../docs/m4-scene.md)。
 
 ```powershell
-./out/build/windows-debug/renderlab_shaderc.exe sample/m4/Assets/Copper.shader --include shaders --cache out/m4/shader-cache --schema out/m4/copper-schema.json
+./out/build/windows-debug/renderlab_shaderc.exe sample/Scenes/Assets/Copper.shader --include shaders --cache out/m4/shader-cache --schema out/m4/copper-schema.json
 ```
 
 Assets 与 .meta 纳入版本管理，Library 可以清除重建。不要原地改写命令正在使用的 Upload 数据。资产首次上传可等待，普通帧仍使用现有完成点与帧管理。
@@ -355,7 +354,7 @@ Assets 与 .meta 纳入版本管理，Library 可以清除重建。不要原地�
 
 ```powershell
 out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on `
-  --project sample/m4/RayTracing.rlproject --pipeline raytracing --debug-panel
+  --project sample/Scenes/RenderLab.rlproject --scene RayTracing.scene --pipeline raytracing --debug-panel
 out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --headless --validation on --as-test
 ctest --test-dir out/build/windows-debug -R "acceleration_structure|ray_query_scene" --output-on-failure
 ```
@@ -370,16 +369,16 @@ Texture 菜单可查看 Reflection (raw sample)、Reflection (history) 与 Refle
 
 CLI 对应 `--pipeline raytracing --view reflection-raw` / `reflection-history`；raw 固定单样本且不读旧历史，相机运动会重置累积。Final/history 静止时持续按 1/N 累积；面板的 RT history 显示实际 spp 与已观察到的重置次数，超过 64 后应继续增长。纯光栅对照用 `--pipeline forward` 或 `deferred`。自定义 Shader 缺少 GBuffer 或光追表面实现时，窗口菜单恢复原选项并显示原因；如原始 Copper 场景可继续用 Forward，三种模式对照请用下列 RayTracing 项目。
 
-RayTracing.rlproject 与 M4 项目共用 Assets，只保留不透明地面、球和立方体，适合在三种组合间对照。AS 接口、资源声明、scratch 与在途 TLAS 生命周期见 [光追基础](../docs/raytracing.md)。Path Tracing 按 M8 计划保留，Forward+ 按 M6 计划保留；实现后可加入现有类型化菜单选项表。
+RayTracing 场景只保留不透明地面、球和立方体，适合在三种组合间对照。AS 接口、资源声明、scratch 与在途 TLAS 生命周期见 [光追基础](../docs/raytracing.md)。Path Tracing 按 M8 计划保留，Forward+ 按 M6 计划保留；实现后可加入现有类型化菜单选项表。
 
 ## M4.3 PBR 参考场景
 
-Pbr.rlproject 与原场景共用 Assets，独立选择固定材质球场景。上排从左至右是粗糙度 0.08/0.3/0.65/1 的金属，下排是对应非金属；下排第三个含 Normal Map，第四个含 Metallic-Roughness 图，底部小球演示 Unlit HDR。Studio、Normal 与 MR 图是原创程序测试纹理。
+Pbr 场景提供固定材质球。上排从左至右是粗糙度 0.08/0.3/0.65/1 的金属，下排是对应非金属；下排第三个含 Normal Map，第四个含 Metallic-Roughness 图，底部小球演示 Unlit HDR。Studio、Normal 与 MR 图是原创程序测试纹理。
 
 ```powershell
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/m4/Pbr.rlproject
-./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/m4/Pbr.rlproject
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --headless --validation on --project sample/m4/Pbr.rlproject --output out/m4-pbr
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene
+./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --headless --validation on --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --output out/m4-pbr
 ctest --preset windows-debug -R 'pbr|content.contracts|gpu.*.scene' --output-on-failure
 ```
 
@@ -389,11 +388,11 @@ ctest --preset windows-debug -R 'pbr|content.contracts|gpu.*.scene' --output-on-
 
 ## M4.4 阴影与透明场景
 
-Shadow.rlproject 选择带实体、网格裁剪和透明薄片的固定场景，地面用于观察阴影。内置 Lit/Unlit 使用 Surface/Blend/AlphaClip 属性：Opaque、Opaque+AlphaClip、Transparent+Alpha 分别对应不透明、alpha 裁剪和 straight alpha 混合；alpha_cutoff 默认 0.5。方向光组件保存 shadows、shadowResolution、shadowBias、shadowNormalBias；旧场景默认关闭阴影。材质为 v2 并引用 Shader UUID，旧资产迁移见 [Shader 资产](../docs/shader-assets.md)。
+Shadow 场景包含实体、网格裁剪和透明薄片，地面用于观察阴影。内置 Lit/Unlit 使用 Surface/Blend/AlphaClip 属性：Opaque、Opaque+AlphaClip、Transparent+Alpha 分别对应不透明、alpha 裁剪和 straight alpha 混合；alpha_cutoff 默认 0.5。方向光组件保存 shadows、shadowResolution、shadowBias、shadowNormalBias；旧场景默认关闭阴影。材质为 v2 并引用 Shader UUID，旧资产迁移见 [Shader 资产](../docs/shader-assets.md)。
 
 ```powershell
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/m4/Shadow.rlproject
-./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/m4/Shadow.rlproject
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/Scenes/RenderLab.rlproject --scene Shadow.scene
+./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/Scenes/RenderLab.rlproject --scene Shadow.scene
 ctest --preset windows-debug -R 'surface|content.contracts' --output-on-failure
 ```
 
@@ -404,15 +403,15 @@ ctest --preset windows-debug -R 'surface|content.contracts' --output-on-failure
 `--debug-panel` 打开原生调试面板，也可在场景窗口按 F1 显示/隐藏。面板可切换最终画面/HDR/阴影图/环境图集/BRDF LUT、阴影质量、主光阴影、曝光、冻结/重置相机；改动只作用于当前运行。WASD/QE 和方向键使用有焦点的渲染窗口。
 
 ```powershell
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/m4/Shadow.rlproject --debug-panel --quality medium --width 1280 --height 720
-./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/m4/Shadow.rlproject --view shadow --fixed-camera
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --validation on --project sample/Scenes/RenderLab.rlproject --scene Shadow.scene --debug-panel --quality medium --width 1280 --height 720
+./out/build/windows-debug/renderlab_sandbox.exe --backend vulkan --validation on --project sample/Scenes/RenderLab.rlproject --scene Shadow.scene --view shadow --fixed-camera
 ctest --preset windows-debug -R 'tools_window|player|surface|rendergraph.contracts|core.contracts' --output-on-failure
 ```
 
 固定基线用 Release、关闭验证层并保留 profiling。`--benchmark 120` 先预热 5 帧再记录 120 帧，最后额外截图，输出 scene.bmp 和 scene-plan.json；JSON 包含 CPU、逐 Pass GPU、RHI 分配和进程内存。相同命令将 backend 改为 vulkan 可对照。
 
 ```powershell
-./out/build/windows-release/renderlab_player.exe --backend dx12 --validation off --headless --project sample/m4/Shadow.rlproject --quality medium --width 1280 --height 720 --benchmark 120 --profile out/m4-baseline/shadow-dx12.json --output out/m4-baseline/shadow
+./out/build/windows-release/renderlab_player.exe --backend dx12 --validation off --headless --project sample/Scenes/RenderLab.rlproject --scene Shadow.scene --quality medium --width 1280 --height 720 --benchmark 120 --profile out/m4-baseline/shadow-dx12.json --output out/m4-baseline/shadow
 ```
 
 Player 必须指定 --project，不运行 Sandbox 的 RHI/Graph 验收示例。安装为独立目录后，进入该目录运行同样的项目格式；无需 C# 或源码树，机器仍需当前 MSVC x64 运行库和图形驱动。
@@ -422,7 +421,7 @@ Player 必须指定 --project，不运行 Sandbox 的 RHI/Graph 验收示例。�
 ```powershell
 cmake --install out/build/windows-release --prefix out/player
 cd out/player
-./renderlab_player.exe --backend dx12 --validation on --project project/Shadow.rlproject --debug-panel
+./renderlab_player.exe --backend dx12 --validation on --project project/RenderLab.rlproject --scene Shadow.scene --debug-panel
 ```
 
 安装包含 Player、DXC/PIX DLL、shaders/RenderLab 和示例项目 Assets/.meta/清单；不复制 Library，首次启动会重建。基线与边界见 [性能记录](../docs/performance/m4-rtx5060.md)，接口与计时范围见 [工具契约](../docs/m4-tools.md)。
@@ -432,7 +431,7 @@ cd out/player
 先构建 windows-release。单次按时长运行（预热至少 5 帧且至少 2 秒，再测至少 10 秒）：
 
 ```powershell
-./out/build/windows-release/renderlab_player.exe --headless --backend dx12 --validation off --project sample/m4/Pbr.rlproject --width 1280 --height 720 --quality medium --benchmark-seconds 10 --warmup-seconds 2 --profile out/benchmarks/single/report.json --samples out/benchmarks/single/frames.jsonl --output out/benchmarks/single/capture
+./out/build/windows-release/renderlab_player.exe --headless --backend dx12 --validation off --project sample/Scenes/RenderLab.rlproject --scene Pbr.scene --width 1280 --height 720 --quality medium --benchmark-seconds 10 --warmup-seconds 2 --profile out/benchmarks/single/report.json --samples out/benchmarks/single/frames.jsonl --output out/benchmarks/single/capture
 ```
 
 报告为 v2 JSON，逐帧原始数据为 JSONL；不指定 profile/samples 时自动放到 OUTPUT/BACKEND。旧 `--benchmark N` 继续支持并使用同一数据导出链路。计时与 FPS 含义见 [Benchmark 契约](../docs/benchmark.md)。
@@ -503,9 +502,9 @@ cmake --preset windows-release
 
 有完整 NuGet 缓存的离线机器可以增加 `-OfflinePackageCache C:/你的目录/.nuget/packages`；恢复仍使用 locked mode。直接运行 dotnet 时在仓库根目录使用 `RenderLab.slnx` 作为构建入口；需要自定义原生路径时使用 `-p:NativeBuildDir=绝对路径`。构建脚本跳过本原型没有使用的 Avalonia 商业产品构建遥测，不修改用户全局设置。
 
-默认加载源码仓库的 `sample/m4/RayTracing.rlproject`，初始为 Deferred。运行中可通过 File / Open Project 选择 `.rlproject`，或从 File / Recent Projects 切换最近成功打开的项目；Scene / Open Scene 可选择项目 Assets 下已有场景；首次打开使用项目启动场景，普通运行恢复上次成功打开的场景。切换会重建视口，失败时尝试重开旧项目或场景。`--project` 可以指定其他项目，`--shaders` 可指定引擎 Shader 根目录；默认使用 exe 同目录的 shaders。点击原生视口后使用 WASD/QE、方向键或右键拖动。此宿主未打包示例项目，移出仓库运行时必须显式提供项目路径。
+默认加载源码仓库的 `sample/Scenes/RenderLab.rlproject`，初始为 Deferred。运行中可通过 File / Open Project 选择 `.rlproject`，或从 File / Recent Projects 切换最近成功打开的项目；Scene / Open Scene 可选择项目 Assets 下已有场景；首次打开使用项目启动场景，普通运行恢复上次成功打开的场景。切换会重建视口，失败时尝试重开旧项目或场景。`--project` 可以指定其他项目，`--shaders` 可指定引擎 Shader 根目录；默认使用 exe 同目录的 shaders。点击原生视口后使用 WASD/QE、方向键或右键拖动。此宿主未打包示例项目，移出仓库运行时必须显式提供项目路径。
 
-Cornell Box 风格 GI 场景可打开 `sample/m4/CornellBox.rlproject`，并将管线切为 Path Tracing；场景与限制见 [示例说明](../sample/m4/README.md#cornell-box)。
+Cornell Box 风格 GI 场景可打开 `sample/Scenes/RenderLab.rlproject`，通过 Scene / Open Scene 选择 CornellBox，并将管线切为 Path Tracing；场景与限制见 [示例说明](../sample/Scenes/README.md#cornell-box)。
 
 工作台的管线选择支持 Path Tracing，也可通过 `--pipeline pathtracing` 启动；当前场景需要
 受支持的设备以及不透明、非 Masked 的内置材质。切换时提交方式归为 Direct，视图归为
@@ -562,31 +561,31 @@ M1 首期资源为单 mip/layer 的 2D 纹理、显式单流顶点布局和单 G
 构建 `renderlab_sandbox` 后可对 Cornell Box 的单灯场景测量，调整后端和管线分别运行；下面使用隔离 Release 构建，路径按实际配置替换：
 
 ```powershell
-./out/build/area-light-release/renderlab_sandbox.exe --backend dx12 --headless --validation off --benchmark 30 --warmup-frames 10 --width 512 --height 512 --pipeline forward --project sample/m4/CornellBox.rlproject --output out/area-light-benchmark/forward --profile out/area-light-benchmark/forward-profile.json
+./out/build/area-light-release/renderlab_sandbox.exe --backend dx12 --headless --validation off --benchmark 30 --warmup-frames 10 --width 512 --height 512 --pipeline forward --project sample/Scenes/RenderLab.rlproject --scene CornellBox.scene --output out/area-light-benchmark/forward --profile out/area-light-benchmark/forward-profile.json
 ```
 
 将 `--pipeline` 改为 `raytracing`、`--backend` 改为 `vulkan` 可对照其他路径；为每次运行指定不同输出。GPU pass 名称与数据的解释见 [面光源](../docs/area-lights.md#有限性能测量)。
 
 ### 多物体光照压测
 
-`sample/m4/LightStress.rlproject` 可在 Editor 通过 File / Open Project 打开。命令行示例（构建路径按实际配置调整）：
+`sample/Scenes/RenderLab.rlproject` 可在 Editor 通过 File / Open Project 打开，再通过 Scene / Open Scene 选择 LightStress。命令行示例（构建路径按实际配置调整）：
 
 ```powershell
-./out/build/area-light-release/renderlab_sandbox.exe --backend dx12 --headless --validation on --benchmark 8 --warmup-frames 2 --width 960 --height 540 --pipeline forward --project sample/m4/LightStress.rlproject --output out/light-stress/forward --profile out/light-stress/forward.json --log out/light-stress/forward.log
+./out/build/area-light-release/renderlab_sandbox.exe --backend dx12 --headless --validation on --benchmark 8 --warmup-frames 2 --width 960 --height 540 --pipeline forward --project sample/Scenes/RenderLab.rlproject --scene LightStress.scene --output out/light-stress/forward --profile out/light-stress/forward.json --log out/light-stress/forward.log
 ```
 
-可将 `--pipeline` 改为 `deferred`、`raytracing` 或 `pathtracing`，`--backend` 改为 `vulkan`。RTX 5060 Release 的八点灯场景中，Vulkan 四条管线的 headless 短测完成且 validation errors 为零；Release Editor 的 Vulkan Forward、Deferred、Ray Tracing 固定相机短测也完成。旧版本存在描述符块预算耗尽问题；当前仍有有界描述符页预算，更多灯或物体不保证可运行。其他设备、窗口交互和长期性能未验证。更多数据见 [CPU 性能记录](../docs/performance/light-stress-cpu.md) 和 [示例说明](../sample/m4/README.md#多物体光照压测)。
+可将 `--pipeline` 改为 `deferred`、`raytracing` 或 `pathtracing`，`--backend` 改为 `vulkan`。RTX 5060 Release 的八点灯场景中，Vulkan 四条管线的 headless 短测完成且 validation errors 为零；Release Editor 的 Vulkan Forward、Deferred、Ray Tracing 固定相机短测也完成。旧版本存在描述符块预算耗尽问题；当前仍有有界描述符页预算，更多灯或物体不保证可运行。其他设备、窗口交互和长期性能未验证。更多数据见 [CPU 性能记录](../docs/performance/light-stress-cpu.md) 和 [示例说明](../sample/Scenes/README.md#多物体光照压测)。
 
 ## 项目渲染模块示例
 
 在 x64 Developer PowerShell 中，将示例项目的 CMake 源目录加入同一个 Release 构建，再编译并部署其 DLL：
 
 ```powershell
-cmake --preset windows-release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path sample/m4/ExperimentSource).Path)"
+cmake --preset windows-release "-DRENDERLAB_PROJECT_SOURCE_DIR=$((Resolve-Path sample/Experiment/ExperimentSource).Path)"
 cmake --build --preset windows-release --target example_project_all renderlab_player renderlab_editor_bridge
-dotnet run --project sample/m4/ExperimentSource/managed/ExperimentPipelines.csproj -c Release -- sample/m4/Library/experiment-pipelines.json
+dotnet run --project sample/Experiment/ExperimentSource/managed/ExperimentPipelines.csproj -c Release -- sample/Experiment/Library/experiment-pipelines.json
 ./tools/build-editor.ps1
-./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/m4/Experiment.rlproject
+./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --project sample/Experiment/Experiment.rlproject
 ```
 
 `example_project_all` 需要 .NET SDK 和 NuGet 锁定依赖；它构建原生模块和 C# DTO，将
@@ -621,16 +620,16 @@ CMake 为不同项目源码目录分配不同构建子目录，避免切换时�
 自动创建项目、自动编译或模块热重载。该路径仍依赖本机引擎构建，不是独立分发包。
 
 ```powershell
-./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/m4/Experiment.rlproject
+./out/build/windows-release/renderlab_player.exe --backend dx12 --project sample/Experiment/Experiment.rlproject
 ```
 
 项目的 `CMakeLists.txt` 可引用 `renderlab_options` 和 `renderlab_rendergraph`，并负责把生成模块放到清单指定位置；入口只接受一个可信源码目录。DLL 与宿主必须同源、同工具链及构建配置。重编译前关闭正在使用该 DLL 的会话；构建树不再需要该项目时重新配置 `-DRENDERLAB_PROJECT_SOURCE_DIR=`。项目切换不会自动构建或重新加载 DLL，Player 打包也不会自动收集它。
 
-同一节点由 C# 注册到默认管线：示例入口位于 `sample/m4/ExperimentSource/managed/Program.cs`。
+同一节点由 C# 注册到默认管线：示例入口位于 `sample/Experiment/ExperimentSource/managed/Program.cs`。
 上面的命令将描述导出到被忽略的 Library 目录，须先导出才能打开项目；运行中的项目不监视
 它的变化，重新导出后须重新打开。原生注册的 `example.blue` 管线仍可在 Editor 中选择。
 
-`sample/m4/ProjectSettings/experiment.json` 定义蓝色分量的项目默认值；改变后需重新打开项目。
+`sample/Experiment/ProjectSettings/experiment.json` 定义蓝色分量的项目默认值；改变后需重新打开项目。
 Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个人值。Player 使用文件中的
 项目默认值。该示例的 `example.empty` 管线额外注册 Near/Far 两组相同类型的节点参数；
 修改后选择 Apply，Player 的对应默认值位于 `ProjectSettings/experiment.json`。程序集热重载
