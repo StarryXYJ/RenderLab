@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:RenderLab.Editor.ViewModels"
              xmlns:controls="using:RenderLab.Editor.Controls"
-             xmlns:auto="using:AutoSettingUI.Avalonia.Controls"
              x:Class="RenderLab.Editor.Views.RenderSettingsView" x:DataType="vm:MainWindowViewModel">
     <Grid RowDefinitions="Auto,*,Auto">
         <Border Classes="toolbar">
@@ -50,31 +49,31 @@
                                       IsEnabled="{Binding ProjectSettings.CanEdit}" AutomationProperties.Name="Scene override"
                                       ToolTip.Tip="Switching scope discards unapplied edits; saved scene values are retained" />
                         </Grid>
-                        <auto:AvaloniaAutoSettingPanel x:Name="ProjectSettingsPanel" PropertyAccessor="{Binding ProjectSettings.PropertyAccessor}"
+                        <controls:WorkbenchSettingPanel x:Name="ProjectSettingsPanel" PropertyAccessor="{Binding ProjectSettings.PropertyAccessor}"
                             DescriptorProvider="{Binding ProjectSettings.DescriptorProvider}"
                             Targets="{Binding ProjectSettings.Targets}"
                             ShowNavigation="False" IsEnabled="{Binding ProjectSettings.CanEdit}">
-                            <auto:AvaloniaAutoSettingPanel.Styles>
+                            <controls:WorkbenchSettingPanel.Styles>
                                 <Style Selector="TextBlock.main-header">
                                     <Setter Property="IsVisible" Value="False" />
                                 </Style>
-                            </auto:AvaloniaAutoSettingPanel.Styles>
-                        </auto:AvaloniaAutoSettingPanel>
+                            </controls:WorkbenchSettingPanel.Styles>
+                        </controls:WorkbenchSettingPanel>
                         <ItemsControl ItemsSource="{Binding ProjectSettings.NodeSettings}"
                                       IsEnabled="{Binding ProjectSettings.CanEdit}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:NodeSettingsViewModel">
                                     <StackPanel Spacing="4">
                                         <TextBlock Classes="muted" Text="{Binding Title}" TextWrapping="Wrap" />
-                                        <auto:AvaloniaAutoSettingPanel PropertyAccessor="{Binding PropertyAccessor}"
+                                        <controls:WorkbenchSettingPanel PropertyAccessor="{Binding PropertyAccessor}"
                                             DescriptorProvider="{Binding DescriptorProvider}" Targets="{Binding Targets}"
                                             ShowNavigation="False">
-                                            <auto:AvaloniaAutoSettingPanel.Styles>
+                                            <controls:WorkbenchSettingPanel.Styles>
                                                 <Style Selector="TextBlock.main-header">
                                                     <Setter Property="IsVisible" Value="False" />
                                                 </Style>
-                                            </auto:AvaloniaAutoSettingPanel.Styles>
-                                        </auto:AvaloniaAutoSettingPanel>
+                                            </controls:WorkbenchSettingPanel.Styles>
+                                        </controls:WorkbenchSettingPanel>
                                     </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

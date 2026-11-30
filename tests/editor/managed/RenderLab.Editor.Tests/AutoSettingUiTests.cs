@@ -37,6 +37,47 @@ public sealed class AutoSettingProbe
 public class AutoSettingUiTests
 {
     [AvaloniaTest]
+    public void WorkbenchPanelRemovesFramesAfterTargetsChange()
+    {
+        var styles = Application.Current!.Styles;
+        var fluent = new FluentTheme { DensityStyle = DensityStyle.Compact };
+        var panelStyle = new StyleInclude(new Uri("avares://AutoSettingUI.Avalonia/"))
+        {
+            Source = new Uri("avares://AutoSettingUI.Avalonia/Themes/Generic.axaml")
+        };
+        styles.Add(fluent);
+        styles.Add(panelStyle);
+        var provider = new ProjectSettingsDescriptorProvider(typeof(AutoSettingProbe));
+        var panel = new WorkbenchSettingPanel { DescriptorProvider = provider, PropertyAccessor = provider,
+            Targets = new[] { new AutoSettingProbe() }, ShowNavigation = false };
+        var window = new Window { Width = 400, Height = 400, Content = panel };
+        try
+        {
+            window.Show();
+            foreach (var target in new[] { new AutoSettingProbe(), new AutoSettingProbe() })
+            {
+                panel.Targets = new[] { target };
+                Dispatcher.UIThread.RunJobs();
+                var form = panel.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Single(s => s.Name == "PART_FormScrollViewer");
+                var frame = ((StackPanel)form.Content!).Children.OfType<Border>().Single();
+                Assert.That(frame.BorderThickness, Is.EqualTo(new Thickness(0)));
+                Assert.That(frame.Padding, Is.EqualTo(new Thickness(0)));
+                var input = panel.GetVisualDescendants().OfType<TextBox>().First();
+                input.Text = "Edited";
+                Dispatcher.UIThread.RunJobs();
+                Assert.That(target.Name, Is.EqualTo("Edited"));
+            }
+        }
+        finally
+        {
+            window.Close();
+            styles.Remove(panelStyle);
+            styles.Remove(fluent);
+        }
+    }
+
+    [AvaloniaTest]
     public void DescriptorDoesNotRetainProjectAssembly()
     {
         var context = CreateAndReleaseDescriptor();
