@@ -108,5 +108,7 @@ struct RenderFrame
     uint32_t shadowResolution = 1;
     rhi::Format shadowDepthFormat = rhi::Format::D32;
     std::array<float, 4> clearColor = {.02f, .02f, .02f, 1};
+    /// Renderer-local sequence, advanced only after successful scene submissions.
+    uint32_t submissionIndex = 0;
 };
 } // namespace renderlab::renderer

@@ -93,6 +93,7 @@ struct SceneRenderer::Impl
     ProjectShaderRegistry projectShaders;
     std::shared_ptr<const ProjectSettings> defaultProjectSettings;
     ProjectHistoryStore projectHistory;
+    uint32_t submissionIndex = 0;
     rhi::Runtime& runtime;
     shader::Target shaderTarget;
     project::Project project;
@@ -1727,6 +1728,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                                         rhi::Format::Rgba32Float, false, true});
     auto cameraDepthFormat = rhi::Format::D32;
     RenderFrame frame;
+    frame.submissionIndex = self.submissionIndex;
     frame.projectShaders = &shaderFrame;
     frame.projectSettings =
         options.projectSettings ? options.projectSettings : self.defaultProjectSettings;
@@ -3163,6 +3165,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             throw;
         }
     }();
+    ++self.submissionIndex;
     shaderFrame.Commit();
     if (projectHistoryFrame)
         projectHistoryFrame->Commit(submitted.completion);

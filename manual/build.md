@@ -605,7 +605,7 @@ Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指�
 产生可见的时序红色信号。示例的 revision 覆盖参数、视图矩阵和实例身份/变换；原地修改材质
 或几何资产时需要自行失效历史。首次使用同步编译，后续修改该 Compute Shader 或其 include 会在后台编译；Editor 将候选在成功提交的帧中应用，失败时保留旧版本并记录日志。`example.rayquery` 使用 Ray Tracing 基底和项目内
 `ray_query.hlsl`，红色表示场景遮挡、绿色表示未遮挡，背景为黑色。需要设备支持当前光追基底。
-升级到 Graph ABI 17 后须重新构建项目模块。
+升级到 Graph ABI 18 后须重新构建项目模块。
 
 从示例创建独立课题时，可以把 `Assets`、`ProjectSettings`、`ExperimentSource` 和
 `Experiment.rlproject` 复制到新的项目根目录，修改清单 `id` 为新的 32 位小写 UUID，按需

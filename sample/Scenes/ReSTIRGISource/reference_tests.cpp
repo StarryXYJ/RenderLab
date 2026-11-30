@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -299,9 +300,54 @@ void MeasureDirect(rhi::Runtime& runtime, shader::Target shaderTarget,
 
     if (sceneName != "CornellBox.scene")
         return;
+    const auto startCamera = document.Get(document.activeCamera).transform;
+    auto reuse = std::make_shared<renderer::ProjectSettings>();
+    reuse->version = 1;
+    reuse->values = {{"restirgi.di-temporal", true}, {"restirgi.di-history-diagnostics", true}};
+    const auto historyCount = [&]()
+    {
+        options.projectSettings = reuse;
+        auto frame = renderer.Render(target, state, nullptr, false, {}, options);
+        state = rhi::State::CopySource;
+        runtime.Wait(frame.completion);
+        const auto image = Read(frame.sceneHdr);
+        float count = 0;
+        for (const auto& pixel : image)
+            count = std::max(count, pixel[0]);
+        return count;
+    };
+    Require(historyCount() == 4 && historyCount() == 8, "DI temporal history did not warm");
+    reuse->values["restirgi.fail-before-submit"] = true;
+    bool failed = false;
+    try
+    {
+        (void)historyCount();
+    }
+    catch (const std::exception& e)
+    {
+        failed = std::string_view(e.what()).find("intentional ReSTIR DI") != std::string_view::npos;
+    }
+    reuse->values["restirgi.fail-before-submit"] = false;
+    Require(failed && historyCount() == 12, "Failed submission advanced DI history");
+    document.MoveCamera({.04f, 0, 0}, {0, .5f, 0});
+    Require(historyCount() == 16, "DI failed to reproject a small camera move");
+    document.MoveCamera({.4f, 0, 0}, {});
+    Require(historyCount() == 4, "DI reused across a camera cut");
+    renderer.SelectPipeline("renderlab.deferred", options);
+    (void)historyCount();
+    renderer.SelectPipeline("restirgi.direct", options);
+    Require(historyCount() == 4, "DI reused history after leaving its pipeline");
+    const auto emitter = std::ranges::find_if(document.objects, [](const auto& object)
+                                              { return object.areaLight.has_value(); });
+    Require(emitter != document.objects.end(), "Missing Cornell emitter");
+    emitter->transform.position.x += .1f;
+    Require(historyCount() == 4, "DI reused a moved emitter");
+    emitter->transform.position.x -= .1f;
+    document.Get(document.activeCamera).transform = startCamera;
     for (auto& object : document.objects)
         if (object.areaLight)
             object.areaLight->enabled = false;
+    Require(historyCount() == 0, "DI reused a removed light");
     const auto zero = Image(Width * Height);
     Require(Compare(capture(false, 1), zero).mse == 0, "DI zero-light fixture emitted radiance");
 
@@ -312,6 +358,7 @@ void MeasureDirect(rhi::Runtime& runtime, shader::Target shaderTarget,
     point.pointLight = scene::PointLight{{1.f, .53f, .2f}, 12.f, 10.f};
     const auto pointId = point.id;
     document.objects.push_back(std::move(point));
+    Require(historyCount() == 4, "DI reused history after adding a light");
     const auto pointReference = capture(true, 1003);
     const auto pointEstimate = capture(false, 23);
     Require(Compare(pointEstimate, pointReference).mse < 1e-10,
@@ -331,6 +378,16 @@ void MeasureDirect(rhi::Runtime& runtime, shader::Target shaderTarget,
 
     AddCornellBlocker(document);
     const auto blocked = capture(false, 23);
+    reuse->values["restirgi.di-spatial"] = true;
+    reuse->values["restirgi.di-history-diagnostics"] = false;
+    options.projectSettings = reuse;
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto frame = renderer.Render(target, state, nullptr, false, {}, options);
+        runtime.Wait(frame.completion);
+        Require(Compare(Read(frame.sceneHdr), blocked).mse < 1e-9,
+                "DI reuse leaked light across the blocker");
+    }
     Report("Cornell blocked DI point", blocked, zero);
     Require(Compare(blocked, zero).luminance < .05 * pointMean,
             "Cornell blocker did not occlude the direct point emitter");
@@ -380,7 +437,7 @@ void SetView(scene::Scene& scene, const scene::Transform& start, uint32_t frame)
 
 struct ReuseMetrics
 {
-    double mse = 0, luminance = 0, rays = 0, variation = 0;
+    double mse = 0, luminance = 0, rays = 0, variation = 0, gpuMs = 0;
     double newlyVisibleSquaredError = 0;
     size_t newlyVisibleCount = 0, frames = 0;
     void Add(const std::vector<Pixel>& pixels, const Image& image, const ViewSample& view,
@@ -449,10 +506,31 @@ std::shared_ptr<renderer::ProjectSettings> ReuseSettings(const ReuseMode& mode)
     return settings;
 }
 
+constexpr std::array<ReuseMode, 5> DirectModes{{
+    {"initial", false, false, false, false, 1},
+    {"initial-x4", false, false, false, false, 4},
+    {"temporal", false, true, true, false, 1},
+    {"spatial", false, false, false, true, 1},
+    {"time-and-space", false, true, true, true, 1},
+}};
+
+std::shared_ptr<renderer::ProjectSettings> DirectSettings(const ReuseMode& mode)
+{
+    auto settings = std::make_shared<renderer::ProjectSettings>();
+    settings->version = 1;
+    settings->values = {{"restirgi.di-temporal", mode.temporal},
+                        {"restirgi.di-spatial", mode.spatial},
+                        {"restirgi.di-trials", mode.count}};
+    return settings;
+}
+
 void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
                   const std::filesystem::path& project, const std::filesystem::path& shaders,
-                  const std::filesystem::path& output, std::string_view scene)
+                  const std::filesystem::path& output, std::string_view scene, bool direct)
 {
+    const std::span<const ReuseMode> modes =
+        direct ? std::span<const ReuseMode>(DirectModes) : std::span<const ReuseMode>(ReuseModes);
+    double passMs = 0;
     constexpr uint32_t Frames = 32;
     std::array<ViewSample, Frames> reference;
     auto target = runtime.CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
@@ -463,6 +541,11 @@ void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
         const auto frame = source.Render(target, state, nullptr, false, {}, options);
         state = rhi::State::CopySource;
         runtime.Wait(frame.completion);
+        passMs = 0;
+        if (options.profile)
+            for (const auto& pass : frame.profile.Read(runtime))
+                if (pass.name.starts_with("ReSTIRDI."))
+                    passMs += pass.nanoseconds * 1e-6;
         return ReadPixels(frame.sceneHdr, Width, Height);
     };
 
@@ -484,13 +567,18 @@ void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
             auto& sample = reference[frame];
             auto settings =
                 ReuseSettings({"reference", true, false, false, false, ReferenceCandidates});
+            if (direct)
+                renderer.SelectPipeline("restirgi.direct", gi);
+            settings->values["restirgi.di-reference"] = direct;
             sample.radiance.resize(Width * Height);
             for (int seed = 10001; seed <= 10004; ++seed)
             {
                 settings->values["restirgi.sample-seed"] = seed;
+                settings->values["restirgi.di-seed"] = seed;
                 gi.projectSettings = settings;
                 Accumulate(sample.radiance, ReadRgb(submit(renderer, gi)), .25f);
             }
+            renderer.SelectPipeline(renderer.ProjectDefaultPipeline(), gi);
             settings->values["restirgi.surface-diagnostics"] = true;
             sample.surfaces = submit(renderer, gi);
             sample.view = renderer.LastSnapshot().view;
@@ -500,18 +588,22 @@ void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
     }
 
     const std::array<const char*, 3> segments{"static", "motion", "cut"};
-    std::array<std::array<ReuseMetrics, 3>, ReuseModes.size()> measurements;
-    std::array<std::array<ReuseMetrics, Frames - 24>, ReuseModes.size()> cutPersistence;
-    for (size_t m = 0; m < ReuseModes.size(); ++m)
+    std::vector<std::array<ReuseMetrics, 3>> measurements(modes.size());
+    std::vector<std::array<ReuseMetrics, Frames - 24>> cutPersistence(modes.size());
+    for (size_t m = 0; m < modes.size(); ++m)
     {
-        const auto& mode = ReuseModes[m];
+        const auto& mode = modes[m];
         renderer::SceneRenderer renderer(runtime, shaderTarget, project, shaders, scene);
         auto& document = renderer.Document();
         const auto start = document.Get(document.activeCamera).transform;
         renderer::SceneRenderOptions gi;
         renderer.SelectPipeline(renderer.ProjectDefaultPipeline(), gi);
         gi.sceneHdrDiagnostics = true;
-        auto settings = ReuseSettings(mode);
+        if (direct)
+            renderer.SelectPipeline("restirgi.direct", gi);
+        gi.profile = direct;
+        auto settings = direct ? DirectSettings(mode) : ReuseSettings(mode);
+        settings->values["restirgi.di-ray-diagnostics"] = direct;
         settings->values["restirgi.ray-diagnostics"] = true;
         gi.projectSettings = settings;
         Image preceding;
@@ -521,10 +613,11 @@ void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
             const auto pixels = submit(renderer, gi);
             const auto image = ReadRgb(pixels);
             if (frame >= 4)
-                measurements[m][frame < 16   ? 0
-                                : frame < 24 ? 1
-                                             : 2]
-                    .Add(pixels, image, reference[frame], reference[frame - 1], preceding);
+            {
+                auto& metrics = measurements[m][frame < 16 ? 0 : frame < 24 ? 1 : 2];
+                metrics.Add(pixels, image, reference[frame], reference[frame - 1], preceding);
+                metrics.gpuMs += passMs;
+            }
             if (frame >= 24)
                 cutPersistence[m][frame - 24].Add(pixels, image, reference[frame], reference[23],
                                                   preceding);
@@ -536,31 +629,41 @@ void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
     }
 
     Require(measurements[0][0].newlyVisibleCount == 0, "Static view exposed new surfaces");
-    Require(measurements[3][0].Mse() < measurements[0][0].Mse(),
-            "Static temporal reuse no longer improves indirect light at equal ray count");
+    if (!direct)
+        Require(measurements[3][0].Mse() < measurements[0][0].Mse(),
+                "Static temporal reuse no longer improves indirect light at equal ray count");
+    if (direct)
+    {
+        Require(measurements[2][0].Mse() < measurements[1][0].Mse(),
+                "Static DI temporal reuse regressed against four independent estimates");
+        Require(measurements[2][1].NewlyVisibleRmse() <=
+                    1.1 * measurements[0][1].NewlyVisibleRmse(),
+                "DI temporal reuse exceeded the motion disocclusion tolerance");
+    }
     for (size_t segment = 0; segment < segments.size(); ++segment)
     {
         const auto& low = measurements[0][segment];
         const auto& high = measurements[1][segment];
-        Require(low.Rays() > 0 && high.Rays() > low.Rays(), "Missing GI trace counters");
+        Require(low.Rays() > 0 && high.Rays() > low.Rays(), "Missing trace counters");
         if (segment != 0)
             Require(low.newlyVisibleCount > 0, "Motion test had no newly visible receiver");
-        for (size_t m = 0; m < ReuseModes.size(); ++m)
+        for (size_t m = 0; m < modes.size(); ++m)
         {
             const auto& sample = measurements[m][segment];
             const double weight =
                 std::clamp((sample.Rays() - low.Rays()) / (high.Rays() - low.Rays()), 0.0, 1.0);
             const double baseline = std::lerp(low.Mse(), high.Mse(), weight);
-            std::cout << scene << ' ' << segments[segment] << ' ' << ReuseModes[m].label
+            std::cout << scene << ' ' << segments[segment] << ' ' << modes[m].label
                       << " luminance=" << sample.luminance / sample.frames
                       << " mse=" << sample.Mse() << " matched_baseline_mse=" << baseline
+                      << " pass_ms=" << sample.gpuMs / sample.frames
                       << " frame_delta_mse=" << sample.variation / sample.frames
                       << " ray_queries_per_frame=" << sample.Rays()
                       << " newly_visible_pixels=" << sample.newlyVisibleCount
                       << " newly_visible_rmse=" << sample.NewlyVisibleRmse() << '\n';
         }
     }
-    for (size_t m = 2; m < ReuseModes.size(); ++m)
+    for (size_t m = 2; m < modes.size(); ++m)
     {
         uint32_t consecutive = 0, longest = 0;
         for (uint32_t i = 0; i < Frames - 24; ++i)
@@ -575,7 +678,7 @@ void MeasureReuse(rhi::Runtime& runtime, shader::Target shaderTarget,
             consecutive = sample.NewlyVisibleRmse() > limit ? consecutive + 1 : 0;
             longest = std::max(longest, consecutive);
         }
-        std::cout << scene << ' ' << ReuseModes[m].label
+        std::cout << scene << ' ' << modes[m].label
                   << " post_cut_consecutive_frames_over_limit=" << longest << '\n';
     }
 }
@@ -640,7 +743,8 @@ int main(int argc, char** argv)
     {
         Require(argc == 5 || argc == 6, "Expected backend, project, shaders, output and mode");
         const std::string_view mode = argc == 6 ? argv[5] : "reference";
-        Require(mode == "reference" || mode == "reuse" || mode == "performance" || mode == "direct",
+        Require(mode == "reference" || mode == "reuse" || mode == "performance" ||
+                    mode == "direct" || mode == "di-reuse" || mode == "di-performance",
                 "Unknown comparison mode");
         const std::string_view backend = argv[1];
         Require(backend == "dx12" || backend == "vulkan", "Unknown backend");
@@ -650,8 +754,9 @@ int main(int argc, char** argv)
         renderlab::rhi::DeviceOptions options;
         options.backend =
             backend == "dx12" ? renderlab::rhi::Backend::Dx12 : renderlab::rhi::Backend::Vulkan;
-        options.validation = mode == "performance" ? renderlab::rhi::ValidationMode::Off
-                                                   : renderlab::rhi::ValidationMode::On;
+        options.validation = (mode == "performance" || mode == "di-performance")
+                                 ? renderlab::rhi::ValidationMode::Off
+                                 : renderlab::rhi::ValidationMode::On;
         auto device = renderlab::rhi::CreateDevice(options, logger);
         const auto shaderTarget =
             backend == "dx12" ? renderlab::shader::Target::Dxil : renderlab::shader::Target::Spirv;
@@ -667,10 +772,14 @@ int main(int argc, char** argv)
             for (std::string_view scene : {"CornellBox.scene", "LightStress.scene"})
             {
                 const auto directory = output / std::filesystem::path(scene).stem();
-                if (mode == "reuse")
+                if (mode == "reuse" || mode == "di-reuse" || mode == "di-performance")
                 {
                     std::filesystem::create_directories(directory);
-                    MeasureReuse(*runtime, shaderTarget, argv[2], argv[3], directory, scene);
+                    MeasureReuse(*runtime, shaderTarget, argv[2], argv[3], directory, scene,
+                                 mode != "reuse");
+                    if (mode != "reuse")
+                        std::cout << "tracked_peak_bytes=" << runtime->GetMemoryStats().highWater
+                                  << '\n';
                 }
                 else if (mode == "direct")
                 {
