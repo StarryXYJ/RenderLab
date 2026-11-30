@@ -2,18 +2,22 @@
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_ray_scene.hpp"
+#include "renderer/project_settings.hpp"
 #include "rendergraph/graph.hpp"
 #include "rhi/runtime.hpp"
 #include "shader/dxc_compiler.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -27,6 +31,30 @@ struct alignas(16) Parameters
     std::array<float, 56> padding{};
 };
 static_assert(sizeof(Parameters) == 512);
+
+uint64_t HistoryRevision(const Parameters& parameters,
+                         const renderlab::renderer::ProjectRayScene& scene)
+{
+    uint64_t hash = 14695981039346656037ull;
+    const auto append = [&](const auto& value)
+    {
+        for (const auto byte : std::as_bytes(std::span{&value, size_t{1}}))
+            hash = (hash ^ std::to_integer<uint8_t>(byte)) * 1099511628211ull;
+    };
+    append(parameters.inverseViewProjection);
+    append(parameters.camera);
+    append(parameters.lightDirection);
+    append(parameters.lightColor);
+    append(parameters.areaLights);
+    append(parameters.options[0]);
+    const auto acceleration = scene.AccelerationRevision();
+    const auto surfaces = scene.SurfaceRevision();
+    const auto atlas = scene.AtlasRevision();
+    append(acceleration);
+    append(surfaces);
+    append(atlas);
+    return hash;
+}
 
 int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
@@ -79,6 +107,7 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 layout.push_back({12, renderlab::rhi::BindingKind::StorageTexture});
                 layout.push_back({13, renderlab::rhi::BindingKind::SampledTexture});
                 layout.push_back({14, renderlab::rhi::BindingKind::StorageBuffer});
+                layout.push_back({15, renderlab::rhi::BindingKind::ReadOnlyBuffer});
                 desc.layout = runtime.CreateLayout(std::move(layout));
                 return runtime.CreatePipeline(std::move(desc));
             });
@@ -95,6 +124,11 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                                                 [] { return std::make_shared<uint32_t>(0); });
         parameters.options = {static_cast<float>(snapshot.areaLights.size()),
                               static_cast<float>((*sequence)++), 0, 0};
+        if (context.Frame().projectSettings)
+            parameters.options[3] =
+                context.Frame().projectSettings->GetBool("restirgi.history-diagnostics", false)
+                    ? 1.f
+                    : 0.f;
         if (snapshot.areaLights.size() > 2)
             throw std::invalid_argument("ReSTIR GI baseline supports at most two area lights");
         for (size_t i = 0; i < snapshot.areaLights.size(); ++i)
@@ -108,17 +142,37 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
             parameters.areaLights[i * 5 + 4] = {light.radiance.x, light.radiance.y,
                                                 light.radiance.z, 0};
         }
+        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 96;
+        const auto history = context.History().AcquireBuffer(
+            "restirgi.temporal", "reservoirs",
+            {reservoirBytes, renderlab::rhi::Memory::Device, "", true},
+            HistoryRevision(parameters, scene));
+        parameters.options[2] = history.previousValid ? 1.f : 0.f;
         auto constants = runtime.CreateBuffer(
             {sizeof(parameters), renderlab::rhi::Memory::Upload, "ReSTIRGI.Parameters"});
         std::memcpy(constants->Map().data(), &parameters, sizeof(parameters));
         const auto parameterBuffer = graph.ImportBuffer("ReSTIRGI.Parameters", constants,
                                                         {renderlab::rhi::State::HostWrite, true});
-        const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
         graph.CreateTexture("ReSTIRGI.Output", {camera.width, camera.height,
                                                 renderlab::rhi::Format::Rgba32Float, true, false});
-        const uint64_t reservoirBytes = uint64_t(camera.width) * camera.height * 96;
-        graph.CreateBuffer("ReSTIRGI.Reservoirs",
-                           {reservoirBytes, renderlab::rhi::Memory::Device, "", true});
+        auto previous = history.previous;
+        if (!history.previousValid)
+        {
+            auto zeros =
+                runtime.CreateBuffer({96, renderlab::rhi::Memory::Upload, "ReSTIRGI.Empty"});
+            std::memset(zeros->Map().data(), 0, 96);
+            const auto source = graph.ImportBuffer("ReSTIRGI.EmptyUpload", zeros,
+                                                   {renderlab::rhi::State::HostWrite, true});
+            auto empty = graph.CreateBuffer("ReSTIRGI.Empty",
+                                            {96, renderlab::rhi::Memory::Device, "", true});
+            auto clear = graph.AddCopyPass("ReSTIRGI.EmptyHistory");
+            clear.ReadBuffer(source);
+            empty = clear.WriteBuffer(empty);
+            clear.Execute([=](renderlab::rendergraph::CopyContext& command)
+                          { command.Copy(source, empty, 96); });
+            previous = empty;
+        }
         auto pass = graph.AddComputePass("ReSTIRGI.IndirectBaseline");
         const auto accelerationStorage = pass.ReadBuffer(
             scene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
@@ -130,7 +184,8 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
         const auto direct = pass.ReadTexture("CameraColor");
         const auto atlas = pass.ReadTexture(scene.SurfaceAtlas().texture);
         const auto output = pass.WriteTexture("ReSTIRGI.Output");
-        const auto reservoirs = pass.WriteBuffer("ReSTIRGI.Reservoirs");
+        const auto reservoirs = pass.WriteBuffer(history.current);
+        const auto previousReservoirs = pass.ReadBuffer(previous);
         std::array<renderlab::rendergraph::BufferHandle, 5> handles{};
         std::array<renderlab::renderer::BufferBinding, 5> bindings{};
         const auto surfaceBuffers = scene.SurfaceBuffers();
@@ -158,8 +213,14 @@ int32_t BuildBaseline(void*, void* opaqueContext, char* error, uint32_t capacity
                 command.BindTexture(12, output);
                 command.BindTexture(13, direct);
                 command.BindBuffer(14, reservoirs, 0, reservoirBytes, 96);
+                command.BindBuffer(15, previousReservoirs, 0,
+                                   history.previousValid ? reservoirBytes : 96, 96);
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
+        context.History().Publish(reservoirs);
+        if (context.Frame().projectSettings &&
+            context.Frame().projectSettings->GetBool("restirgi.fail-before-submit", false))
+            throw std::invalid_argument("intentional ReSTIR GI test failure");
         context.SetOutput("ReSTIRGI.Output");
         return 0;
     }

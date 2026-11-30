@@ -14,6 +14,20 @@ float Random(inout uint state)
 void CSMain(uint3 id : SV_DispatchThreadID)
 {
     Reservoir reservoir = (Reservoir)0;
+    if (id.x >= 65529 && id.x <= 65531)
+    {
+        ReservoirUpdate(reservoir, float3(1, 0, 0), 1, 0, 0, 1, 0);
+        reservoir.weights.y = 4;
+        Reservoir previous = (Reservoir)0;
+        if (id.x != 65530)
+            ReservoirUpdate(previous, float3(0, 1, 0), id.x == 65529 ? 500 : 2, 0, 0, 2, 0);
+        previous.weights.y = id.x == 65529 ? 1000 : 8;
+        ReservoirMergeSameReceiver(reservoir, previous, 0);
+        float3 estimate = ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
+        Results[id.x] = float4(id.x == 65530 ? estimate.x : estimate.y,
+                               reservoir.weights.y, reservoir.weights.x, reservoir.metadata.x);
+        return;
+    }
     if (id.x == 65532)
     {
         ReservoirUpdate(reservoir, float3(1, 0, 0), 1e-35, 0, 0, 3, 0);

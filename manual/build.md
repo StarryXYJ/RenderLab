@@ -643,8 +643,11 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 它使用独立项目 ID 和原生模块。当前 `restirgi.baseline` 在 Deferred 直接照明上叠加
 每像素四条候选漫反射间接路径，并按贡献亮度做初始 reservoir 重采样；支持有限的方向光、
 最多两盏矩形面光源及命中表面发光；环境未命中、点光源和间接镜面暂不计入，透明表面
-的间接光不支持。尚无时间或空间复用，GPU 已做有限合成 reservoir 统计，尚未完成与
-路径追踪参考的数值验收。项目和构建均为可信本地代码，
+的间接光不支持。静止相机和不变场景可复用上一提交帧的同像素 reservoir；相机、场景
+加速结构、材质、光照或尺寸变化时整帧重置，尚无运动重投影或空间复用。历史候选数
+有界，上一帧最多保留 64 个等效候选，本帧另生成 4 个；权重溢出时跳过候选可能引入
+偏差。双缓冲 reservoir 逻辑存储约 192 字节/像素，未包含其他资源。GPU 已做有限合成
+统计和历史失效测试，尚未完成与路径追踪参考的数值验收。项目和构建均为可信本地代码，
 模块和宿主须使用同一源码、编译器及构建配置。
 
 在已初始化的 x64 开发环境中，使用独立构建目录配置本项目（依赖和 DXC 位置按本手册
@@ -661,6 +664,6 @@ cmake --build out/build/restir-gi --target restirgi_project renderlab_player
 配置时启用 `-DRENDERLAB_GPU_TESTS=ON` 后，可用以下命令运行 reservoir 合成统计：
 
 ```powershell
-cmake --build out/build/restir-gi --target restirgi_reservoir_tests
-ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restirgi_reservoir$' --output-on-failure
+cmake --build out/build/restir-gi --target restirgi_reservoir_tests restirgi_history_tests
+ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restirgi_(reservoir|history)$' --output-on-failure
 ```

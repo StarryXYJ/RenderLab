@@ -35,4 +35,28 @@ float3 ReservoirEstimate(Reservoir reservoir, uint candidateCount)
     else if (total < 1e-20) { total *= 1e20; target *= 1e20; }
     return reservoir.contribution.xyz * ((total / target) / candidateCount);
 }
+
+// The caller must ensure both reservoirs describe the same receiver and scene.
+void ReservoirMergeSameReceiver(inout Reservoir current, Reservoir previous, float random)
+{
+    float previousCount = previous.weights.y;
+    if (!(previousCount > 0) || !isfinite(previousCount) ||
+        !(previous.weights.x >= 0) || !isfinite(previous.weights.x)) return;
+    float cappedCount = min(previousCount, 64);
+    float previousWeight = previous.weights.x * (cappedCount / previousCount);
+    if (previousWeight > 0 && (!(previous.contribution.w > 0) ||
+        !isfinite(previous.contribution.w) || !all(isfinite(previous.contribution.xyz)))) return;
+    float total = current.weights.x + previousWeight;
+    if (!isfinite(total)) return;
+    if (previousWeight > 0 && previous.contribution.w > 0 &&
+        random * total < previousWeight)
+    {
+        current.hit = previous.hit;
+        current.geometry = previous.geometry;
+        current.contribution = previous.contribution;
+        current.metadata = previous.metadata;
+    }
+    current.weights.x = total;
+    current.weights.y += cappedCount;
+}
 #endif

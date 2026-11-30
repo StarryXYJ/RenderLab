@@ -19,6 +19,7 @@ cbuffer Parameters : register(b4)
 RWTexture2D<float4> Output : register(u12);
 Texture2D<float4> Direct : register(t13);
 RWStructuredBuffer<Reservoir> Reservoirs : register(u14);
+StructuredBuffer<Reservoir> PreviousReservoirs : register(t15);
 
 uint Hash(uint x)
 {
@@ -140,7 +141,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     float depth = Depth.Load(int3(id.xy, 0));
     if (depth <= 1e-7)
     {
-        Output[id.xy] = direct;
+        Output[id.xy] = Options.w > 0 ? float4(0, Options.z, 0, 1) : direct;
         Reservoirs[pixel] = reservoir;
         return;
     }
@@ -163,7 +164,10 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, Random(state));
     }
     reservoir.weights.y = candidateCount;
-    float3 indirect = ReservoirEstimate(reservoir, candidateCount);
+    if (Options.z > 0)
+        ReservoirMergeSameReceiver(reservoir, PreviousReservoirs[pixel], Random(state));
+    float3 indirect = ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
     Reservoirs[pixel] = reservoir;
-    Output[id.xy] = direct + float4(indirect, 0);
+    Output[id.xy] = Options.w > 0 ? float4(reservoir.weights.y, Options.z, 0, 1)
+                                 : direct + float4(indirect, 0);
 }
