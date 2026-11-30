@@ -1,10 +1,12 @@
 #include "assets/json_io.hpp"
 #include "core/log.hpp"
 #include "project/project.hpp"
+#include "renderer/pipeline.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
 #include "renderer/project_requirements.hpp"
 #include "renderer/project_settings.hpp"
+#include "renderer/raytracing.hpp"
 #include "renderer/scene_renderer.hpp"
 #include "rendergraph/pool.hpp"
 #include "rhi/device.hpp"
@@ -184,6 +186,14 @@ int main(int argc, char** argv)
     try
     {
         Require(argc == 6, "Expected backend, module, project, shaders, output");
+        Fails(
+            []
+            {
+                (void)renderer::CreatePipeline(renderer::PipelineType::Custom)
+                    .AddFeature(std::make_shared<renderer::PathDisplayFeature>())
+                    .Create();
+            },
+            "Missing render feature dependency");
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
         renderer::ValidateProjectRequirements(32, false, false, false);
@@ -624,6 +634,34 @@ RWTexture2D<float4> Output : register(u0);
                                 projectPath.reflectionSamples == 8 &&
                                 projectPathSecond.reflectionSamples == 16,
                             "Project path tracing history was not isolated");
+                    settings.pathSeed = 43;
+                    settings.reflectionDenoise = true;
+                    settings.reflectionTemporal = true;
+                    renderer.SelectPipeline("renderlab.pathtracing", settings);
+                    const auto builtinFiltered = renderer.Render(color, rhi::State::CopySource,
+                                                                 nullptr, false, {}, settings);
+                    runtime->Wait(builtinFiltered.completion);
+                    const auto filteredMap = builtinFiltered.sceneHdr->Map();
+                    const std::vector<std::byte> filteredCopy(filteredMap.begin(),
+                                                              filteredMap.end());
+                    renderer.SelectPipeline("test.composed-path", settings);
+                    const auto projectFiltered = renderer.Render(color, rhi::State::CopySource,
+                                                                 nullptr, false, {}, settings);
+                    runtime->Wait(projectFiltered.completion);
+                    const auto filteredActual = projectFiltered.sceneHdr->Map();
+                    for (size_t row = 0; row < 40; ++row)
+                        Require(std::memcmp(filteredCopy.data() + row * rayPitch,
+                                            filteredActual.data() + row * rayPitch, 40 * 16) == 0,
+                                "Composed filtered path HDR differs from builtin");
+                    const auto nextFiltered = renderer.Render(color, rhi::State::CopySource,
+                                                              nullptr, false, {}, settings);
+                    runtime->Wait(nextFiltered.completion);
+                    Require(projectFiltered.reflectionTemporalFrames == 1 &&
+                                nextFiltered.reflectionTemporalFrames == 2,
+                            "Composed path temporal history did not advance");
+                    settings.pathSeed = 0;
+                    settings.reflectionDenoise = false;
+                    settings.reflectionTemporal = false;
                     renderer.SelectPipeline("test.empty-ray", settings);
                     renderer.ValidateOptions(settings);
                     const auto sceneFrame = renderer.Render(color, rhi::State::CopySource, nullptr,

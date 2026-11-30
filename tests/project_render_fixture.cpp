@@ -234,9 +234,13 @@ int32_t BuildComposedPath(void*, void* opaqueContext, char* error, uint32_t capa
     {
         using namespace renderlab::renderer;
         auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
-        auto pipeline = CreatePipeline(PipelineType::Custom)
-                            .AddFeature(std::make_shared<PathTracingFeature>())
-                            .Create();
+        auto pipeline =
+            CreatePipeline(PipelineType::Custom)
+                .AddFeature(std::make_shared<PathTraceFeature>(), RenderStage::AfterOpaque)
+                .AddFeature(std::make_shared<PathAccumulateFeature>(),
+                            RenderStage::BeforeTransparent)
+                .AddFeature(std::make_shared<PathDisplayFeature>(), RenderStage::AfterTransparent)
+                .Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("PathTracing.DisplayRadiance");
         return 0;

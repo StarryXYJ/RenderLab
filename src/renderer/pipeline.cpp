@@ -164,7 +164,11 @@ RenderPipelineBuilder CreatePipeline(PipelineType type, PipelineOptions options)
                         5);
     }
     else if (type == PipelineType::PathTracing)
-        pipeline.Append(std::make_shared<PathTracingFeature>(), 1);
+    {
+        pipeline.Append(std::make_shared<PathTraceFeature>(), 1);
+        pipeline.Append(std::make_shared<PathAccumulateFeature>(), 3);
+        pipeline.Append(std::make_shared<PathDisplayFeature>(), 5);
+    }
     return pipeline;
 }
 } // namespace renderlab::renderer

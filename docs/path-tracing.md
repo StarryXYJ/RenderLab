@@ -5,7 +5,8 @@
 
 ## 图与所有权
 
-`PipelineType::PathTracing` 注册独立的 `PathTracingFeature`：场景准备复用现有静态 Mesh
+`PipelineType::PathTracing` 组合 `PathTraceFeature`、`PathAccumulateFeature` 和
+`PathDisplayFeature`；`PathTracingFeature` 保留为三阶段兼容包装。场景准备复用现有静态 Mesh
 BLAS、场景 TLAS 和索引材质表；`PathTracing.Trace` 输出每帧一批 HDR 总量、主射线
 直接贡献和间接漫反射贡献。三者各自写入跨帧 HDR 历史，间接镜面均值由总均值减去
 直接和漫反射均值得到。历史共享样本数、失效条件、双缓冲索引和完成点；滤波开关不
