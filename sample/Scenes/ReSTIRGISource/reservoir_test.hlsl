@@ -1,5 +1,6 @@
 #include "reservoir.hlsli"
 #include "reconnection.hlsli"
+#include "reprojection.hlsli"
 RWStructuredBuffer<float4> Results : register(u0);
 uint Hash(uint x)
 {
@@ -15,6 +16,16 @@ float Random(inout uint state)
 void CSMain(uint3 id : SV_DispatchThreadID)
 {
     Reservoir reservoir = (Reservoir)0;
+    if (id.x == 65527)
+    {
+        float4x4 matrix = float4x4(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1);
+        int2 pixel;
+        bool valid = ReprojectPixel(float3(0, 0, .5), matrix, uint2(100, 50), pixel);
+        int2 invalidPixel;
+        bool invalid = ReprojectPixel(float3(2, 0, .5), matrix, uint2(100, 50), invalidPixel);
+        Results[id.x] = float4(pixel, valid ? 1 : 0, invalid ? 1 : 0);
+        return;
+    }
     if (id.x == 65528)
     {
         float3 source = float3(0, 0, 0), destination = float3(0, 0, 1);
