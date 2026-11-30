@@ -179,6 +179,76 @@ int main(int argc, char** argv)
                     Require(pathFrame.graphSnapshot && pathFrame.sceneHdr,
                             "Path tracing project pipeline did not render");
                 }
+                renderer.SelectPipeline("test.history", settings);
+                const auto firstHistory =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(firstHistory.completion);
+                std::memcpy(pixel.data(), firstHistory.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .2f) < 1e-5f, "First history frame must be cold");
+                const auto secondHistory =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(secondHistory.completion);
+                std::memcpy(pixel.data(), secondHistory.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .2f) < 1e-5f,
+                        "Previous history output was not preserved");
+                renderer.SelectPipeline("test.history-other", settings);
+                const auto otherHistory =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(otherHistory.completion);
+                std::memcpy(pixel.data(), otherHistory.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .2f) < 1e-5f, "Pipeline history was not isolated");
+                renderer.SelectPipeline("test.history", settings);
+                const auto oldCamera = renderer.Document().activeCamera;
+                auto otherCamera = renderer.Document().Get(oldCamera);
+                otherCamera.id = project::NewId();
+                renderer.Document().objects.push_back(otherCamera);
+                renderer.Document().activeCamera = otherCamera.id;
+                const auto otherView =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(otherView.completion);
+                std::memcpy(pixel.data(), otherView.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .2f) < 1e-5f, "View history was not isolated");
+                renderer.Document().activeCamera = oldCamera;
+                settings.projectSettings = renderer::ParseProjectSettings(
+                    R"({"version":1,"values":{"test.fail":true,"test.revision":99}})");
+                Fails(
+                    [&]
+                    {
+                        renderer.Render(color, rhi::State::CopySource, nullptr, false, {},
+                                        settings);
+                    },
+                    "intentional history build failure");
+                settings.projectSettings.reset();
+                const auto recoveredHistory =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(recoveredHistory.completion);
+                std::memcpy(pixel.data(), recoveredHistory.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .8f) < 1e-5f, "Failed frame changed committed history");
+                settings.projectSettings =
+                    renderer::ParseProjectSettings(R"({"version":1,"values":{"test.revision":1}})");
+                const auto resetHistory =
+                    renderer.Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                runtime->Wait(resetHistory.completion);
+                std::memcpy(pixel.data(), resetHistory.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .2f) < 1e-5f,
+                        "History revision did not reset the resource");
+                auto smaller =
+                    runtime->CreateTexture({24, 24, rhi::Format::Rgba8Srgb, false, true});
+                const auto resizedHistory =
+                    renderer.Render(smaller, rhi::State::Undefined, nullptr, false, {}, settings);
+                runtime->Wait(resizedHistory.completion);
+                std::memcpy(pixel.data(), resizedHistory.sceneHdr->Map().data(), sizeof(pixel));
+                Require(std::abs(pixel[0] - .2f) < 1e-5f,
+                        "History resize did not reset the resource");
+                settings.projectSettings.reset();
+                renderer.SelectPipeline("test.history-unpublished", settings);
+                Fails(
+                    [&]
+                    {
+                        renderer.Render(color, rhi::State::CopySource, nullptr, false, {},
+                                        settings);
+                    },
+                    "history texture was not published");
                 renderer.SelectPipeline("test.no-output", settings);
                 Fails(
                     [&]
@@ -217,8 +287,7 @@ int main(int argc, char** argv)
                 auto color = runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});
                 renderer::SceneRenderOptions settings;
                 settings.projectPipeline = "test.blue";
-                auto frame =
-                    renderer->Render(color, rhi::State::Undefined, nullptr, false, {}, settings);
+                (void)renderer->Render(color, rhi::State::Undefined, nullptr, false, {}, settings);
                 settings.projectPipeline = "test.failure";
                 Fails(
                     [&]
@@ -227,10 +296,16 @@ int main(int argc, char** argv)
                                          settings);
                     },
                     "intentional node failure");
+                renderer->SelectPipeline("test.history", settings);
+                (void)renderer->Render(color, rhi::State::CopySource, nullptr, false, {}, settings);
+                auto smaller =
+                    runtime->CreateTexture({24, 24, rhi::Format::Rgba8Srgb, false, true});
+                const auto resized =
+                    renderer->Render(smaller, rhi::State::Undefined, nullptr, false, {}, settings);
                 renderer.reset();
-                if (runtime->Completed() < frame.completion)
+                if (runtime->Completed() < resized.completion)
                     Require(!retained.expired(), "In-flight submission lost its module");
-                runtime->Wait(frame.completion);
+                runtime->Wait(resized.completion);
                 Require(retained.expired(), "Retired submission retained its module");
             }
             {
@@ -259,7 +334,9 @@ int main(int argc, char** argv)
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
                                         "test.blue", "test.deferred", "test.empty", "test.failure",
-                                        "test.no-output", "test.pathtracing", "test.raytracing"},
+                                        "test.history", "test.history-other",
+                                        "test.history-unpublished", "test.no-output",
+                                        "test.pathtracing", "test.raytracing"},
                             "Renderer did not load the project rendering descriptor");
                     auto color =
                         runtime->CreateTexture({40, 40, rhi::Format::Rgba8Srgb, false, true});

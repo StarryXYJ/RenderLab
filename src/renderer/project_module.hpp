@@ -21,6 +21,7 @@ class Runtime;
 namespace renderlab::renderer
 {
 struct RenderFrame;
+class ProjectHistoryFrame;
 /// Project graph construction or recording failed before graph submission.
 class ProjectPipelineError : public std::runtime_error
 {
@@ -55,7 +56,7 @@ public:
     const std::map<std::string, ProjectPipeline>& Pipelines() const;
     /// Builds into the caller's graph; the caller must keep this owner through GPU retirement.
     std::string Build(const std::string& id, rendergraph::Graph& graph, const RenderFrame& frame,
-                      rhi::Runtime& runtime) const;
+                      rhi::Runtime& runtime, ProjectHistoryFrame* history = nullptr) const;
 
 private:
     struct Impl;

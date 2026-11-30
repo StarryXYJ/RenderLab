@@ -13,6 +13,7 @@
 #include "renderer/forward.hpp"
 #include "renderer/ltc_table.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
 #include "renderer/project_settings.hpp"
 #include "renderer/shadow.hpp"
@@ -87,6 +88,7 @@ struct SceneRenderer::Impl
 {
     std::shared_ptr<const ProjectModules> projectModules;
     std::shared_ptr<const ProjectSettings> defaultProjectSettings;
+    ProjectHistoryStore projectHistory;
     rhi::Runtime& runtime;
     shader::Target shaderTarget;
     project::Project project;
@@ -2657,13 +2659,17 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     else if (!emptyProjectPipeline)
         self.forwardPipeline.Build(graph, frame);
     std::string projectOutput;
+    std::optional<ProjectHistoryFrame> projectHistoryFrame;
     if (!options.projectPipeline.empty())
     {
         graph.Retain(self.projectModules);
         try
         {
-            projectOutput =
-                self.projectModules->Build(options.projectPipeline, graph, frame, self.runtime);
+            projectHistoryFrame.emplace(self.projectHistory, graph, self.runtime,
+                                        options.projectPipeline, self.document.activeCamera);
+            projectOutput = self.projectModules->Build(options.projectPipeline, graph, frame,
+                                                       self.runtime, &*projectHistoryFrame);
+            projectHistoryFrame->ValidateComplete();
         }
         catch (const ProjectPipelineError&)
         {
@@ -3061,6 +3067,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             throw;
         }
     }();
+    if (projectHistoryFrame)
+        projectHistoryFrame->Commit(submitted.completion);
     if (indexed)
     {
         self.indexedScene->Commit(submitted.completion);

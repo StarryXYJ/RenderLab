@@ -14,11 +14,23 @@
 延迟回调只能按值捕获所需数据；管线模块随图和 GPU 在途提交保活。
 
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
-`CameraDepth` 和显示资源，尚未开放通用的项目跨帧历史、节点实例参数或可组合的内置阶段；
+`CameraDepth` 和显示资源，尚未开放通用的可组合内置阶段；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
 尚未接入 Editor 配置验证；设备与场景能力仍按所选基底验证。接口与模块继续要求同一构建的 C++ ABI；回调不得抛出
 异常，应以返回值和错误缓冲报告失败。`sample/m4/ExperimentSource/experiment.cpp` 的
 `example.empty` 示例使用空基底及项目设置，并可在 Editor 管线列表中选择。
+
+项目 C++ 构图回调可包含 `renderer/project_history.hpp`，通过 `context.History()` 获取当前
+帧事务，按节点实例 ID 和资源 ID 调用 `AcquireTexture`。返回的 `previousValid` 为真时可
+读取 `previous`；始终使用 `current` 声明本帧写入，并用 `Publish(writtenHandle)` 发布写入
+后的版本。未写入或未发布会拒绝构图；previous 仅供读取。事务将资源导出为采样状态，
+成功提交后才发布新历史；失败不会替换上一次提交的历史。
+
+历史由当前项目场景的 Renderer 持有，按管线、活动相机视图、节点实例和资源 ID 隔离；
+首次使用、描述变化或调用方传入的 `revision` 变化会重建双缓冲。项目负责在相机跳变、
+算法或参数发生不兼容变化时增加 revision；不会自动判断画面历史是否仍有效。最多缓存
+64 组纹理历史，不自动淘汰，且受原生显存预算约束；当前仅支持纹理，不支持 Buffer 历史。
+返回的 Graph 句柄和事务只能在本帧构图使用，不得跨帧保存。`example.history` 展示基本用法。
 
 项目清单可选 `rendering`，缺失时保持原项目行为：
 
@@ -105,7 +117,7 @@ C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使�
 文件。`sample/m4/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
 `example.empty` 管线中两个同类型实例的参数；场景覆盖和自动迁移仍未实现。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 3，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。当前 Graph ABI 为 4，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 

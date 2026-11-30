@@ -1,4 +1,5 @@
 #include "renderer/frame.hpp"
+#include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_settings.hpp"
@@ -90,10 +91,35 @@ int32_t EmptyPipeline(void*, void* opaqueContext, char* error, uint32_t capacity
         return 1;
     }
 }
-const rl_project_pipeline_builder_v1 builders[] = {{sizeof(rl_project_pipeline_builder_v1),
-                                                    "example.empty", RENDERLAB_PROJECT_EMPTY,
-                                                    EmptyPipeline, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 1, builders};
+int32_t HistoryPipeline(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        auto& graph = context.Graph();
+        auto history = context.History().AcquireTexture(
+            "example.temporal", "color", graph.GetTextureDesc(graph.GetTexture("CameraColor")));
+        auto pass = graph.AddRasterPass("Example.HistoryClear");
+        const auto written = pass.ColorTarget(history.current, renderlab::rhi::LoadOp::Clear,
+                                              {0, .25f, history.previousValid ? .8f : .4f, 1});
+        pass.Execute([](renderlab::rendergraph::RasterContext&) {});
+        context.History().Publish(written);
+        context.SetOutput(history.previousValid ? history.previousName : history.currentName);
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
+const rl_project_pipeline_builder_v1 builders[] = {
+    {sizeof(rl_project_pipeline_builder_v1), "example.empty", RENDERLAB_PROJECT_EMPTY,
+     EmptyPipeline, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "example.history", RENDERLAB_PROJECT_EMPTY,
+     HistoryPipeline, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 2, builders};
 } // namespace
 
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()

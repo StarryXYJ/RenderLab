@@ -1,4 +1,5 @@
 #include "renderer/frame.hpp"
+#include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_settings.hpp"
@@ -135,6 +136,54 @@ int32_t UsePathOutput(void*, void* opaqueContext, char*, uint32_t)
         ->SetOutput("PathTracing.DisplayRadiance");
     return 0;
 }
+int32_t BuildHistory(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        auto& graph = context.Graph();
+        const auto& settings = context.Frame().projectSettings;
+        const auto revision = settings ? settings->GetInt("test.revision", 0) : 0;
+        if (revision < 0)
+            throw std::invalid_argument("Invalid history revision");
+        auto history = context.History().AcquireTexture(
+            "temporal", "radiance", graph.GetTextureDesc(graph.GetTexture("CameraColor")),
+            static_cast<uint64_t>(revision));
+        auto pass = graph.AddRasterPass("Project.HistoryClear");
+        const auto written = pass.ColorTarget(history.current, renderlab::rhi::LoadOp::Clear,
+                                              {history.previousValid ? .8f : .2f, 0, 0, 1});
+        pass.Execute([](renderlab::rendergraph::RasterContext&) {});
+        context.History().Publish(written);
+        context.SetOutput(history.previousValid ? history.previousName : history.currentName);
+        if (settings && settings->GetBool("test.fail", false))
+            throw std::invalid_argument("intentional history build failure");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
+int32_t UnpublishedHistory(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        (void)context.History().AcquireTexture(
+            "temporal", "unpublished",
+            context.Graph().GetTextureDesc(context.Graph().GetTexture("CameraColor")));
+        context.SetOutput("CameraColor");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.empty", RENDERLAB_PROJECT_EMPTY, BuildEmpty,
      nullptr},
@@ -145,8 +194,14 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.raytracing", RENDERLAB_PROJECT_RAYTRACING,
      UseCameraOutput, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.pathtracing", RENDERLAB_PROJECT_PATHTRACING,
-     UsePathOutput, nullptr}};
-const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 5, builders};
+     UsePathOutput, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.history", RENDERLAB_PROJECT_EMPTY, BuildHistory,
+     nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.history-other", RENDERLAB_PROJECT_EMPTY,
+     BuildHistory, nullptr},
+    {sizeof(rl_project_pipeline_builder_v1), "test.history-unpublished", RENDERLAB_PROJECT_EMPTY,
+     UnpublishedHistory, nullptr}};
+const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1), 8, builders};
 } // namespace
 extern "C" __declspec(dllexport) const rl_project_module_v1* renderlab_project_module_v1()
 {

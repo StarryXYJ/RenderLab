@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -14,14 +15,15 @@ class Runtime;
 namespace renderlab::renderer
 {
 struct RenderFrame;
+class ProjectHistoryFrame;
 
 /** Borrowed for one graph build; output names a texture declared by the project pipeline. */
 class ProjectPipelineContext final
 {
 public:
     ProjectPipelineContext(rendergraph::Graph& graph, const RenderFrame& frame,
-                           rhi::Runtime& runtime)
-        : graph_(graph), frame_(frame), runtime_(runtime)
+                           rhi::Runtime& runtime, ProjectHistoryFrame* history = nullptr)
+        : graph_(graph), frame_(frame), runtime_(runtime), history_(history)
     {
     }
     rendergraph::Graph& Graph() const
@@ -35,6 +37,12 @@ public:
     rhi::Runtime& Runtime() const
     {
         return runtime_;
+    }
+    ProjectHistoryFrame& History() const
+    {
+        if (!history_)
+            throw std::logic_error("Project history is unavailable in this context");
+        return *history_;
     }
     void SetOutput(std::string name)
     {
@@ -50,5 +58,6 @@ private:
     const RenderFrame& frame_;
     rhi::Runtime& runtime_;
     std::string output_;
+    ProjectHistoryFrame* history_;
 };
 } // namespace renderlab::renderer

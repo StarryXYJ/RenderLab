@@ -29,7 +29,7 @@ const rl_project_pipeline_v1 pipelines[] = {
 const rl_project_module_v1 module = {
     sizeof(rl_project_module_v1),
     RENDERLAB_PROJECT_MODULE_ABI + (PROJECT_TEST_VARIANT == 1 ? 1u : 0u),
-    RENDERLAB_PROJECT_GRAPH_ABI + (PROJECT_TEST_VARIANT == 10 ? 1u : 0u),
+    RENDERLAB_PROJECT_GRAPH_ABI - (PROJECT_TEST_VARIANT == 10 ? 1u : 0u),
     _MSC_FULL_VER,
     _ITERATOR_DEBUG_LEVEL,
     RENDERLAB_PROJECT_DYNAMIC_CRT ^ (PROJECT_TEST_VARIANT == 9 ? 1u : 0u),
