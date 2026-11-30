@@ -139,6 +139,85 @@ public class ProjectSettingsSessionTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Test]
+    public void SceneOverridesInheritProjectValuesAndSurviveDisablingAndReopening()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "renderlab-scene-overrides-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = CreateProject(root, "first", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 4,
+                "RenderLab.Project.Fixture.NodeFixtureDefinition");
+            var options = Options(project);
+            const string sceneA = "11111111111111111111111111111111", sceneB = "22222222222222222222222222222222";
+            var near = NodeSettingsSchema.Identity("test.pipeline", "near", 1);
+            using (var session = new ProjectSettingsSession(options))
+            {
+                session.InitializeScene(sceneA);
+                session.CommitScope(true);
+                var value = session.Schema!.Apply(session.Values!, $"{{\"version\":1,\"values\":{{\"{near}fixture.count\":8}}}}");
+                session.SaveApplied(session.Schema.Serialize(value));
+                session.CommitScope(false);
+                value = session.Schema.Apply(session.Schema.CreateDefaults(), "{\"version\":1,\"values\":{\"fixture.count\":6}}");
+                session.SaveApplied(session.Schema.Serialize(value));
+                var scene = session.PreviewScope(true);
+                Assert.That(scene, Does.Contain("\"fixture.count\": 6"));
+                Assert.That(scene, Does.Contain($"\"{near}fixture.count\": 8"));
+            }
+            using (var restored = new ProjectSettingsSession(options))
+            {
+                restored.InitializeScene(sceneA);
+                Assert.That(restored.SceneOverride, Is.False);
+                Assert.That(restored.Schema!.Serialize(restored.Values!), Does.Contain("\"fixture.count\": 6"));
+                Assert.That(restored.PreviewScope(true), Does.Contain($"\"{near}fixture.count\": 8"));
+                var equal = restored.Schema.Apply(restored.Values!, $"{{\"version\":1,\"values\":{{\"{near}fixture.count\":8}}}}");
+                restored.SaveApplied(restored.Schema.Serialize(equal));
+            }
+            using (var equalBaseline = new ProjectSettingsSession(options))
+            {
+                equalBaseline.InitializeScene(sceneA);
+                var changed = equalBaseline.Schema!.Apply(equalBaseline.Values!, $"{{\"version\":1,\"values\":{{\"{near}fixture.count\":5}}}}");
+                equalBaseline.SaveApplied(equalBaseline.Schema.Serialize(changed));
+                Assert.That(equalBaseline.PreviewScope(true), Does.Contain($"\"{near}fixture.count\": 8"));
+                equalBaseline.CommitScope(true);
+            }
+            using var active = new ProjectSettingsSession(options);
+            active.InitializeScene(sceneA);
+            Assert.That(active.SceneOverride, Is.True);
+            Assert.That(active.Schema!.Serialize(active.Values!), Does.Contain($"\"{near}fixture.count\": 8"));
+            using var other = new ProjectSettingsSession(options);
+            other.InitializeScene(sceneB);
+            Assert.That(other.SceneOverride, Is.False);
+            Assert.That(other.PreviewScope(true), Does.Contain($"\"{near}fixture.count\": 5"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Test]
+    public void InvalidSceneOverrideFallsBackAndPreservesTheFile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "renderlab-scene-invalid-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var project = CreateProject(root, "first", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 4);
+            var options = Options(project);
+            const string scene = "11111111111111111111111111111111";
+            var directory = ProjectUserSettings.DirectoryFor(options);
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, $"scene-settings-{scene}.json");
+            const string invalid = "{\"version\":1,\"enabled\":true,\"settings\":{\"version\":1,\"values\":{\"fixture.count\":99}}}";
+            File.WriteAllText(path, invalid);
+            using var session = new ProjectSettingsSession(options);
+            session.InitializeScene(scene);
+            Assert.That(session.SceneOverride, Is.False);
+            Assert.That(session.UserSettingsError, Is.Not.Null.And.Not.Empty);
+            Assert.That(session.Schema!.Serialize(session.Values!), Does.Contain("\"fixture.count\": 4"));
+            Assert.That(File.ReadAllText(path), Is.EqualTo(invalid));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private static EditorOptions Options(string project) => new("dx12", project, "shaders", "output",
         false, false, true, 1, 0, 0);
 

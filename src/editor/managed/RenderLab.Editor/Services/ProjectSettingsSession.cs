@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using RenderLab.Editor.Configuration;
 using RenderLab.Project;
@@ -9,6 +10,8 @@ public sealed class ProjectSettingsSession : IDisposable
 {
     private ProjectSettingsAssembly? assembly;
     private readonly EditorOptions options;
+    private string? projectJson, sceneId, scenePatch;
+    internal bool SceneOverride { get; private set; }
     internal IProjectSettingsSchema? Schema => assembly?.Schema;
     internal object? Values { get; private set; }
     internal string? DefaultsJson { get; private set; }
@@ -50,6 +53,7 @@ public sealed class ProjectSettingsSession : IDisposable
                     }
                 }
             }
+            projectJson = schema.Serialize(Values);
         }
         catch
         {
@@ -64,11 +68,101 @@ public sealed class ProjectSettingsSession : IDisposable
         Values = schema.Apply(schema.CreateDefaults(), json);
     }
 
+    internal void InitializeScene(string id)
+    {
+        if (Schema is null) { return; }
+        if (sceneId is not null || id.Length != 32 || id.Any(c => !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))))
+        { throw new InvalidDataException("Invalid scene ID for project settings."); }
+        sceneId = id;
+        if (!ProjectUserSettings.Persistent(options)) { return; }
+        var path = Path.Combine(ProjectUserSettings.DirectoryFor(options), SceneFile);
+        if (!File.Exists(path)) { return; }
+        try
+        {
+            using var document = JsonDocument.Parse(ReadLimited(path));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.GetProperty("version").GetInt32() != 1 ||
+                root.GetProperty("enabled").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            { throw new InvalidDataException("Invalid scene settings document."); }
+            var patch = root.GetProperty("settings").GetRawText();
+            var schema = Schema;
+            var baseline = schema.Apply(schema.CreateDefaults(), projectJson!);
+            object values;
+            try
+            {
+                values = schema.Apply(baseline, patch);
+                scenePatch = patch;
+            }
+            catch (Exception error) when (error is InvalidDataException or JsonException)
+            {
+                values = assembly!.ApplyPersisted(baseline, patch);
+                scenePatch = Difference(projectJson!, schema.Serialize(values));
+            }
+            SceneOverride = root.GetProperty("enabled").GetBoolean();
+            if (SceneOverride) { Values = values; }
+        }
+        catch (Exception error)
+        {
+            UserSettingsError = error.Message;
+            Program.Logging?.Logger.Warning(error, "Unable to restore scene settings; preserving the file");
+        }
+    }
+
+    private string SceneFile => "scene-settings-" + (sceneId ?? throw new InvalidOperationException("Scene is unavailable.")) + ".json";
+
+    internal string PreviewScope(bool scene)
+    {
+        var schema = Schema ?? throw new InvalidOperationException("Project settings are unavailable.");
+        var project = schema.Apply(schema.CreateDefaults(), projectJson!);
+        if (scene && scenePatch is not null) { project = assembly!.ApplyPersisted(project, scenePatch); }
+        return schema.Serialize(project);
+    }
+
+    internal void RestoreScope(bool scene) => SceneOverride = scene;
+
+    internal void CommitScope(bool scene)
+    {
+        SceneOverride = scene;
+        SaveScene();
+    }
+
     internal void SaveApplied(string json)
     {
-        if (!ProjectUserSettings.Persistent(options)) { return; }
-        Save("project-settings.json", json);
+        var schema = Schema ?? throw new InvalidOperationException("Project settings are unavailable.");
+        _ = schema.Apply(schema.CreateDefaults(), json);
+        if (SceneOverride)
+        {
+            scenePatch = Difference(projectJson!, json);
+            SaveScene();
+        }
+        else
+        {
+            projectJson = json;
+            if (ProjectUserSettings.Persistent(options)) { Save("project-settings.json", json); }
+        }
         UserSettingsError = null;
+    }
+
+    private void SaveScene()
+    {
+        if (!ProjectUserSettings.Persistent(options)) { return; }
+        var patch = scenePatch ?? Difference(projectJson!, projectJson!);
+        using var document = JsonDocument.Parse(patch);
+        SaveRaw(SceneFile, JsonSerializer.Serialize(new { version = 1, enabled = SceneOverride, settings = document.RootElement }));
+    }
+
+    private static string Difference(string baseline, string current)
+    {
+        using var first = JsonDocument.Parse(baseline);
+        using var second = JsonDocument.Parse(current);
+        var oldValues = first.RootElement.GetProperty("values");
+        var values = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var entry in second.RootElement.GetProperty("values").EnumerateObject())
+        {
+            if (!oldValues.TryGetProperty(entry.Name, out var old) || old.GetRawText() != entry.Value.GetRawText())
+            { values.Add(entry.Name, entry.Value.Clone()); }
+        }
+        return JsonSerializer.Serialize(new { version = second.RootElement.GetProperty("version").GetInt32(), values });
     }
 
     internal void SavePreset(string json) => Save("project-settings-preset.json", json);
@@ -80,6 +174,12 @@ public sealed class ProjectSettingsSession : IDisposable
     {
         var schema = Schema ?? throw new InvalidOperationException("Project settings are unavailable.");
         _ = schema.Apply(schema.CreateDefaults(), json);
+        SaveRaw(name, json);
+    }
+
+    private void SaveRaw(string name, string json)
+    {
+        if (Encoding.UTF8.GetByteCount(json) > 65536) { throw new InvalidDataException("Project settings exceed budget."); }
         var directory = ProjectUserSettings.DirectoryFor(options);
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, name);

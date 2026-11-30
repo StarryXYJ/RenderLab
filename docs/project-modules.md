@@ -117,9 +117,16 @@ C++ 项目构图回调从 `context.Frame().projectSettings` 获取快照，使�
 目前不会自动发现 C++ 函数中的节点实例。相同实例 ID 的不同 schema 版本被拒绝，而不是
 静默使用默认值。Player 不运行 C# DTO，读取项目默认 JSON：新增节点时须同时更新或导出该
 文件。`sample/m4/ExperimentSource/settings/ExperimentSettings.cs` 和 `experiment.cpp` 展示
-`example.empty` 管线中两个同类型实例的参数；场景覆盖尚未实现。
+`example.empty` 管线中两个同类型实例的参数。
 
-项目入口可选实现 `IProjectSettingsMigration.Migrate`。Editor 在个人设置或预设不能通过当前
+Editor 的 Project settings 面板提供 Scene override 开关：关闭时编辑项目个人值；开启时
+编辑当前场景的值。场景值继承项目个人值，只保存与其不同的字段；关闭后场景数据保留，
+重新开启时恢复。开关和 Apply 的结果在原生确认成功提交帧后才保存；切换范围会丢弃未应用
+的编辑，Defaults 在场景范围恢复继承的项目值。场景文件按项目 ID 和场景 ID 隔离，损坏或
+不兼容时保留文件并回退项目值。场景覆盖属于 Editor 个人设置，Player 继续读取项目默认值，
+不读取 Editor 的个人设置或场景覆盖。
+
+项目入口可选实现 `IProjectSettingsMigration.Migrate`。Editor 在个人设置、场景覆盖或预设不能通过当前
 schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁移，否则返回当前 schema 的
 完整或部分快照（包括需要变更的节点实例字段 ID）。结果仍经过 schema 校验；失败时个人
 文件保留并使用项目默认值，预设加载失败也不修改现有值。迁移本身不写文件，只有用户提交的

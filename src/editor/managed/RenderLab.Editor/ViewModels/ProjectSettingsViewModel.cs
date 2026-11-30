@@ -15,9 +15,10 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
     private readonly Dictionary<string, ProjectSettingsDescriptorProvider> nodeProviders = new(StringComparer.Ordinal);
     private string? appliedJson, initialJson, pendingJson;
     private ulong seenSession, pendingId;
-    private bool firstSession = true, pendingSave;
+    private bool firstSession = true, pendingSave, pendingSwitch, pendingScope, appliedScope, restoringScope;
 
     [ObservableProperty] private bool canEdit;
+    [ObservableProperty] private bool sceneOverride;
     [ObservableProperty] private string status = "Waiting for viewport…";
     [ObservableProperty] private string error = "";
 
@@ -55,12 +56,39 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
                     nodeProviders.Add(id, new ProjectSettingsDescriptorProvider(node.Schema.SettingsType));
                 }
             }
+            sceneOverride = session.SceneOverride;
             appliedJson = session.DefaultsJson!;
             initialJson = schema.Serialize(session.Values!);
             Error = session.UserSettingsError ?? "";
         }
         viewport.ConfigurationUpdated += OnConfigurationUpdated;
         viewport.ProjectSettingsUpdated += OnProjectSettingsUpdated;
+    }
+
+    partial void OnSceneOverrideChanged(bool value)
+    {
+        if (restoringScope) { return; }
+        if (!CanEdit) { RestoreScope(appliedScope); return; }
+        try
+        {
+            var json = session.PreviewScope(value);
+            Submit(json, false, true);
+            session.ReplaceValues(json);
+            NotifyTargets();
+        }
+        catch (Exception failure)
+        {
+            RestoreScope(appliedScope);
+            Error = failure.Message;
+        }
+    }
+
+    private void RestoreScope(bool value)
+    {
+        restoringScope = true;
+        SceneOverride = value;
+        restoringScope = false;
+        session.RestoreScope(value);
     }
 
     [RelayCommand]
@@ -75,7 +103,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
     private void Defaults()
     {
         if (!CanEdit || session.DefaultsJson is null) { return; }
-        try { session.ReplaceValues(session.DefaultsJson); NotifyTargets(); Error = ""; }
+        try { session.ReplaceValues(SceneOverride ? session.PreviewScope(false) : session.DefaultsJson); NotifyTargets(); Error = ""; }
         catch (Exception failure) { Error = failure.Message; }
     }
 
@@ -111,6 +139,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
                 session.ReplaceValues(appliedJson);
                 NotifyTargets();
             }
+            if (pendingId != 0) { RestoreScope(appliedScope); }
             seenSession = pendingId = 0;
             pendingJson = null;
             CanEdit = false;
@@ -126,7 +155,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
         catch (Exception failure) { Error = failure.Message; CanEdit = true; Status = "Not applied"; }
     }
 
-    private void Submit(string json, bool save)
+    private void Submit(string json, bool save, bool switching = false)
     {
         CanEdit = false;
         Status = "Pending · resume or step if paused";
@@ -134,6 +163,8 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
         {
             pendingJson = json;
             pendingSave = save;
+            pendingSwitch = switching;
+            pendingScope = SceneOverride;
             pendingId = viewport.SubmitProjectSettings(json);
         }
         catch
@@ -155,6 +186,7 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
             var message = viewport.ConfigurationError;
             pendingId = 0;
             pendingJson = null;
+            RestoreScope(appliedScope);
             if (appliedJson is not null)
             {
                 session.ReplaceValues(appliedJson);
@@ -171,11 +203,14 @@ public sealed partial class ProjectSettingsViewModel : ObservableObject, IDispos
             pendingJson = null;
             CanEdit = true;
             Status = "Applied";
-            if (pendingSave)
+            appliedScope = pendingScope;
+            try
             {
-                try { session.SaveApplied(appliedJson); Error = ""; }
-                catch (Exception failure) { Error = "Applied, but could not save: " + failure.Message; }
+                if (pendingSwitch) { session.CommitScope(appliedScope); }
+                if (pendingSave) { session.SaveApplied(appliedJson); }
+                if (pendingSwitch || pendingSave) { Error = ""; }
             }
+            catch (Exception failure) { Error = "Applied, but could not save: " + failure.Message; }
         }
     }
 

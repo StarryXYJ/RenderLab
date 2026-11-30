@@ -41,9 +41,15 @@
                     <TextBlock Classes="error" Text="{Binding ErrorText}" />
                     <TextBlock Classes="error" Text="{Binding Settings.Error}" />
                 </StackPanel>
-                <Expander Classes="inspector" Header="Project settings" IsVisible="{Binding ProjectSettings.IsAvailable}">
+                <Expander x:Name="ProjectSettingsGroup" Classes="inspector" Header="Project settings" IsVisible="{Binding ProjectSettings.IsAvailable}">
                     <StackPanel Margin="12,0,12,12" Spacing="8">
                         <TextBlock Classes="muted" Text="Edit values, then select Apply." />
+                        <Grid Classes="property" ColumnDefinitions="112,*">
+                            <TextBlock Classes="label" Text="Scene override" />
+                            <CheckBox x:Name="SceneOverrideControl" Grid.Column="1" IsChecked="{Binding ProjectSettings.SceneOverride}"
+                                      IsEnabled="{Binding ProjectSettings.CanEdit}" AutomationProperties.Name="Scene override"
+                                      ToolTip.Tip="Switching scope discards unapplied edits; saved scene values are retained" />
+                        </Grid>
                         <auto:AvaloniaAutoSettingPanel x:Name="ProjectSettingsPanel" PropertyAccessor="{Binding ProjectSettings.PropertyAccessor}"
                             DescriptorProvider="{Binding ProjectSettings.DescriptorProvider}"
                             Targets="{Binding ProjectSettings.Targets}"

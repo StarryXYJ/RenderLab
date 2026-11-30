@@ -98,12 +98,12 @@ public partial class MainWindow : Window
     private void AttachProject(string project, DeviceSelection? device = null, string? sceneId = null)
     {
         projectSession = sessions!.Create(project, device, sceneId);
-        _ = projectSession.Settings;
         options = projectSession.Options;
-        var viewModel = projectSession.ViewModel;
-        viewModel.ProjectSettings = projectSession.SettingsViewModel;
         var viewportService = projectSession.Viewport;
         viewportService.InitializeScenes();
+        projectSession.Settings.InitializeScene(viewportService.SceneId!);
+        var viewModel = projectSession.ViewModel;
+        viewModel.ProjectSettings = projectSession.SettingsViewModel;
         var scene = viewportService.Scenes.Scenes.First(entry => entry.Id == viewportService.SceneId);
         viewModel.SceneName = Path.GetFileNameWithoutExtension(project) + " / " + Path.GetFileNameWithoutExtension(scene.Path);
         this.viewportService = viewportService;
