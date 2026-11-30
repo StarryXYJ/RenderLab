@@ -640,8 +640,10 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 ### ReSTIR GI 项目基线
 
 `sample/Scenes/ReSTIRGI.rlproject` 与示例项目共用同一 `Assets`，默认打开 Cornell Box；
-它使用独立项目 ID 和原生模块。当前 `restirgi.baseline` 只组合 Deferred 直接照明，
-准备场景 AS 和表面数据，尚未计算间接光或 ReSTIR GI。项目和构建均为可信本地代码，
+它使用独立项目 ID 和原生模块。当前 `restirgi.baseline` 在 Deferred 直接照明上叠加
+每像素一条漫反射间接路径，支持有限的方向光、最多两盏矩形面光源及命中表面发光；
+环境未命中、点光源和间接镜面暂不计入，透明表面的间接光不支持。没有 reservoir、
+时间或空间复用，也未完成与路径追踪参考的数值验收。项目和构建均为可信本地代码，
 模块和宿主须使用同一源码、编译器及构建配置。
 
 在已初始化的 x64 开发环境中，使用独立构建目录配置本项目（依赖和 DXC 位置按本手册
