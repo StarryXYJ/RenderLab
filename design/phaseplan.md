@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- VS Editor 原生构建同步 DONE（2026 年 11 月 30 日）：VS 构建按 Debug/Release 选择原生目录，自动配置及增量构建 Bridge，拒绝不匹配的单配置构建树；设计时构建不触发原生编译。MSBuild Debug 全量与增量、Release 指定构建树、配置不匹配诊断和 Release 托管构建通过；RTX 5060 DX12 隔离 Editor 打开 ReSTIR GI 短测 validation errors=0、资源残留为零。首次配置使用既有依赖源码，未验证联网下载及真实 VS F5；项目模块仍需按项目和对应配置单独构建。使用见 [手册](../manual/build.md#avalonia-嵌入原型)。
+
 - ReSTIR GI 课题与通用底层 IN_PROGRESS（2026 年 11 月 30 日）：G1a、G1b1、G1b2a 及 G1b2b 已通过有限验证；按 G1d 推进四条管线从空基底组合，再推进 G2 独立项目。既有 ABI 诊断工作保持独立，不能混入本课题提交。
 
 - 新建项目与场景 DONE（2026 年 11 月 30 日）：File/New Project 生成空项目与带相机的启动场景，Scene/New Scene 默认 `Assets/Scenes`，可选 Assets 内其他目录；拒绝覆盖已有场景、元数据或项目 Assets/Library。Release 托管测试 67/67，覆盖创建及原生场景目录；RTX 5060 Release 新项目默认场景 DX12 Forward、子目录场景 Vulkan Deferred 各一帧，关闭账本及验证错误为零。真实文件选择器操作与场景切换未实机验证；项目不自动生成 C++/C# 课题代码。
