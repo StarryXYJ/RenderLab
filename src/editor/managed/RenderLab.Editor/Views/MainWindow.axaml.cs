@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
-using System.Text.Json;
 using Avalonia;
 using Avalonia.Interactivity;
 using Avalonia.Data;
@@ -212,24 +211,11 @@ public partial class MainWindow : Window
         RecentMenu.ItemsSource = entries;
     }
 
-    private static string ValidateProject(string project)
-    {
-        var path = Path.GetFullPath(project);
-        if (!string.Equals(Path.GetExtension(path), ".rlproject", StringComparison.OrdinalIgnoreCase))
-        { throw new ArgumentException("Select a .rlproject file."); }
-        using var json = JsonDocument.Parse(File.ReadAllText(path));
-        if (json.RootElement.ValueKind != JsonValueKind.Object ||
-            !json.RootElement.TryGetProperty("startScene", out var scene) || scene.ValueKind != JsonValueKind.String ||
-            string.IsNullOrWhiteSpace(scene.GetString()))
-        { throw new ArgumentException("The project does not contain a valid startScene."); }
-        return path;
-    }
-
     private async Task SwitchProject(string project)
     {
         if (projectSwitch is not null || closingWindow) { return; }
         string target;
-        try { target = ValidateProject(project); }
+        try { target = ProjectSwitchTransaction.ValidateProject(project); }
         catch (Exception error)
         {
             if (!File.Exists(project)) { recent!.Remove(project); RefreshRecent(); }
@@ -237,39 +223,12 @@ public partial class MainWindow : Window
             return;
         }
         if (options is not null && projectSession is not null && string.Equals(target, options.Project, StringComparison.OrdinalIgnoreCase)) { return; }
-        if (viewportService?.DeviceSwitch.Busy == true)
-        { await ShowProjectError("Cannot open project", "Wait for the graphics device switch to finish."); return; }
         var previous = projectSession?.Options.Project;
         var previousScene = viewportService?.SceneId;
         var device = viewportService?.DeviceSwitch.Current;
-        projectSwitch = new CancellationTokenSource();
-        var token = projectSwitch.Token;
-        FileMenu.IsEnabled = false;
-        SetProjectControlsEnabled(false);
-        try
-        {
-            var result = await ProjectSwitchTransaction.RunAsync(target, previous,
-                (path, cancellation) => OpenProjectSession(path, device, cancellation,
-                    string.Equals(path, previous, StringComparison.OrdinalIgnoreCase) ? previousScene : null), token);
-            if (result.TargetError is not null)
-            {
-                var message = result.TargetError.Message;
-                if (result.Restored) { message += "\n\nPrevious project reopened."; }
-                else
-                {
-                    DetachProject();
-                    if (result.RollbackError is not null) { message += "\n\nCould not reopen previous project: " + result.RollbackError.Message; }
-                }
-                if (!closingWindow) { await ShowProjectError("Cannot open project", message); }
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally
-        {
-            firstFrame = null;
-            projectSwitch.Dispose(); projectSwitch = null;
-            if (!closingWindow) { FileMenu.IsEnabled = true; SetProjectControlsEnabled(projectSession is not null); }
-        }
+        await SwitchSession(target, previous, "project", (path, cancellation) =>
+            OpenProjectSession(path, device, cancellation,
+                string.Equals(path, previous, StringComparison.OrdinalIgnoreCase) ? previousScene : null));
     }
 
     private async Task OpenProjectSession(string path, DeviceSelection? device, CancellationToken token, string? sceneId = null)
@@ -296,29 +255,35 @@ public partial class MainWindow : Window
     {
         if (projectSwitch is not null || closingWindow || viewportService is null || options is null ||
             target == viewportService.SceneId) { return; }
-        if (viewportService.DeviceSwitch.Busy)
-        { await ShowProjectError("Cannot open scene", "Wait for the graphics device switch to finish."); return; }
         var project = options.Project;
         var previous = viewportService.SceneId;
         var device = viewportService.DeviceSwitch.Current;
+        await SwitchSession(target, previous, "scene",
+            (id, cancellation) => OpenProjectSession(project, device, cancellation, id));
+    }
+
+    private async Task SwitchSession(string target, string? previous, string kind,
+        Func<string, CancellationToken, Task> open)
+    {
+        if (viewportService?.DeviceSwitch.Busy == true)
+        { await ShowProjectError($"Cannot open {kind}", "Wait for the graphics device switch to finish."); return; }
         projectSwitch = new CancellationTokenSource();
         var token = projectSwitch.Token;
         FileMenu.IsEnabled = false;
         SetProjectControlsEnabled(false);
         try
         {
-            var result = await ProjectSwitchTransaction.RunAsync(target, previous,
-                (id, cancellation) => OpenProjectSession(project, device, cancellation, id), token);
+            var result = await ProjectSwitchTransaction.RunAsync(target, previous, open, token);
             if (result.TargetError is not null)
             {
                 var message = result.TargetError.Message;
-                if (result.Restored) { message += "\n\nPrevious scene reopened."; }
+                if (result.Restored) { message += $"\n\nPrevious {kind} reopened."; }
                 else
                 {
                     DetachProject();
-                    if (result.RollbackError is not null) { message += "\n\nCould not reopen previous scene: " + result.RollbackError.Message; }
+                    if (result.RollbackError is not null) { message += $"\n\nCould not reopen previous {kind}: " + result.RollbackError.Message; }
                 }
-                if (!closingWindow) { await ShowProjectError("Cannot open scene", message); }
+                if (!closingWindow) { await ShowProjectError($"Cannot open {kind}", message); }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

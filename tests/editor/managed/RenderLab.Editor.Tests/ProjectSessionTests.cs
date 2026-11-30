@@ -11,6 +11,23 @@ namespace RenderLab.Editor.Tests;
 public class ProjectSessionTests
 {
     [Test]
+    public void ProjectValidationRequiresProjectExtensionAndStartScene()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "renderlab-project-validation-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "test.rlproject");
+            File.WriteAllText(path, "{\"startScene\":\"scene-id\"}");
+            Assert.That(ProjectSwitchTransaction.ValidateProject(path), Is.EqualTo(path));
+            Assert.Throws<ArgumentException>(() => ProjectSwitchTransaction.ValidateProject(Path.Combine(directory, "test.json")));
+            File.WriteAllText(path, "{\"startScene\":\" \"}");
+            Assert.Throws<ArgumentException>(() => ProjectSwitchTransaction.ValidateProject(path));
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [Test]
     public void EachProjectOwnsSeparateScopedServicesAndDeviceSelection()
     {
         var options = new EditorOptions("dx12", "initial", "shaders", "output", false, false, true, 2, 0, 0);
