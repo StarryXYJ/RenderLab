@@ -215,39 +215,11 @@ void CSMain(uint3 id : SV_DispatchThreadID)
                                      : direct + float4(indirect, 0);
 }
 
-[numthreads(8, 8, 1)]
-void SpatialMain(uint3 id : SV_DispatchThreadID)
+bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 position, float3 normal,
+                        float4 normalData, float4 material, inout uint state, out float acceptedRatio)
 {
-    uint width, height; Output.GetDimensions(width, height);
-    if (id.x >= width || id.y >= height) return;
-    uint pixel = id.x + id.y * width;
-    Reservoir current = SpatialReservoirs[pixel];
-    float4 direct = Direct.Load(int3(id.xy, 0));
-    float depth = Depth.Load(int3(id.xy, 0));
-    if (depth <= 1e-7) { Output[id.xy] = Options.w > 2.5 ? 0 : direct; return; }
-    float3 position = current.receiver.xyz;
-    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
-    float3 normal = SafeNormalize(normalData.xyz);
-    float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
-    uint state = Hash(pixel ^ ((uint)Options.y * 0x9e3779b9) ^ 0xa511e9b3);
-    bool accepted = false;
-    float acceptedRatio = 0;
-    const int2 offsets[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
-    int2 neighborPixel = int2(id.xy) + offsets[min((uint)(Random(state) * 4), 3u)];
-    if (all(neighborPixel >= 0) && neighborPixel.x < (int)width && neighborPixel.y < (int)height)
-    {
-        Reservoir donor = SpatialReservoirs[neighborPixel.x + neighborPixel.y * width];
-        float4 neighborMaterial = AlbedoMetallic.Load(int3(neighborPixel, 0));
-        float4 neighborNormal = NormalRoughness.Load(int3(neighborPixel, 0));
-        float3 sourceNormal = asfloat(donor.receiverNormal.xyz);
-        bool similar = donor.weights.x > 0 && donor.weights.y > 0 && donor.contribution.w > 0 &&
-                       donor.weights.z > 0 && dot(normal, sourceNormal) > .9 &&
-                       abs(dot(donor.receiver.xyz - position, normal)) < .05 &&
-                       length(donor.receiver.xyz - position) < 1 &&
-                       all(abs(material - neighborMaterial) < .15) &&
-                       abs(normalData.w - neighborNormal.w) < .15;
-        if (similar)
-        {
+    acceptedRatio = 0;
+    float3 sourceNormal = asfloat(donor.receiverNormal.xyz);
             float3 origin = position + normal * .002;
             float3 delta = donor.hit.xyz - origin;
             float distance = length(delta);
@@ -305,12 +277,49 @@ void SpatialMain(uint3 id : SV_DispatchThreadID)
                         }
                         current.weights.x = total;
                         current.weights.y += donorCount;
-                        accepted = true;
                         acceptedRatio = ratio;
+                        return true;
                     }
                 }
             }
-        }
+
+    return false;
+}
+
+[numthreads(8, 8, 1)]
+void SpatialMain(uint3 id : SV_DispatchThreadID)
+{
+    uint width, height; Output.GetDimensions(width, height);
+    if (id.x >= width || id.y >= height) return;
+    uint pixel = id.x + id.y * width;
+    Reservoir current = SpatialReservoirs[pixel];
+    float4 direct = Direct.Load(int3(id.xy, 0));
+    float depth = Depth.Load(int3(id.xy, 0));
+    if (depth <= 1e-7) { Output[id.xy] = Options.w > 2.5 ? 0 : direct; return; }
+    float3 position = current.receiver.xyz;
+    float4 normalData = NormalRoughness.Load(int3(id.xy, 0));
+    float3 normal = SafeNormalize(normalData.xyz);
+    float4 material = AlbedoMetallic.Load(int3(id.xy, 0));
+    uint state = Hash(pixel ^ ((uint)Options.y * 0x9e3779b9) ^ 0xa511e9b3);
+    bool accepted = false;
+    float acceptedRatio = 0;
+    const int2 offsets[4] = {int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1)};
+    int2 neighborPixel = int2(id.xy) + offsets[min((uint)(Random(state) * 4), 3u)];
+    if (all(neighborPixel >= 0) && neighborPixel.x < (int)width && neighborPixel.y < (int)height)
+    {
+        Reservoir donor = SpatialReservoirs[neighborPixel.x + neighborPixel.y * width];
+        float4 neighborMaterial = AlbedoMetallic.Load(int3(neighborPixel, 0));
+        float4 neighborNormal = NormalRoughness.Load(int3(neighborPixel, 0));
+        float3 sourceNormal = asfloat(donor.receiverNormal.xyz);
+        bool similar = donor.weights.x > 0 && donor.weights.y > 0 && donor.contribution.w > 0 &&
+                       donor.weights.z > 0 && dot(normal, sourceNormal) > .9 &&
+                       abs(dot(donor.receiver.xyz - position, normal)) < .05 &&
+                       length(donor.receiver.xyz - position) < 1 &&
+                       all(abs(material - neighborMaterial) < .15) &&
+                       abs(normalData.w - neighborNormal.w) < .15;
+        if (similar)
+            accepted = ReconnectCandidate(current, donor, position, normal, normalData, material,
+                                          state, acceptedRatio);
     }
     float3 indirect = ReservoirEstimate(current, (uint)current.weights.y);
     Output[id.xy] = Options.w > 2.5 ? float4(accepted ? 1 : 0, acceptedRatio, 0, 1)
