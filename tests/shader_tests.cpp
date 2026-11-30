@@ -2,6 +2,7 @@
 #include "material/render_state.hpp"
 #include "shader/compiler.hpp"
 #include "shader/reload.hpp"
+#include "shader/watch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -67,6 +68,17 @@ shader::HlslBuildResult Await(shader::HlslReloadCompiler& worker)
     }
     throw std::runtime_error("Background HLSL compilation timed out");
 }
+shader::HlslBuildResult Await(shader::HlslFileWatcher& watcher)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        if (auto result = watcher.Poll())
+            return std::move(*result);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::runtime_error("HLSL watcher timed out");
+}
 void HlslReloadContracts(const std::filesystem::path& root)
 {
     const auto source = root / "reload_compute.hlsl";
@@ -103,6 +115,24 @@ RWStructuredBuffer<float> Output : register(u0);
         worker.Request(request);
         Require(bool(Await(worker)), "HLSL compilation must recover after a failed edit");
     }
+    request.target = shader::Target::Dxil;
+    shader::HlslFileWatcher watcher(request);
+    const auto first = Await(watcher);
+    Require(bool(first), first.diagnostics);
+    Write(include, "float Value() { return 0.5; }\n");
+    const auto changed = Await(watcher);
+    Require(bool(changed) && changed.code != first.code,
+            "Watcher must rebuild when an included file changes");
+    Write(source, R"(#include "reload_missing.hlsli"
+RWStructuredBuffer<float> Output : register(u0);
+[numthreads(1, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { Output[id.x] = Value(); }
+)");
+    const auto missing = Await(watcher);
+    Require(!missing && !missing.diagnostics.empty(), "Missing include must report a failure");
+    Write(root / "reload_missing.hlsli", "float Value() { return 0.875; }\n");
+    const auto recovered = Await(watcher);
+    Require(bool(recovered) && recovered.InputsCurrent(),
+            "Watcher must recover when a previously missing include is created");
 }
 void FeatureContracts(const std::filesystem::path& root)
 {
