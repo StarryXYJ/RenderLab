@@ -203,6 +203,9 @@ int main(int argc, char** argv)
                                                  RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
                                                  RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
         renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                             RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                                 RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
+        renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
                                              RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
         renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
                                              RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
@@ -252,7 +255,7 @@ int main(int argc, char** argv)
                 renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
                                                      RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
             },
-            "require ray shadow inputs");
+            "require deferred inputs");
         Fails(
             []
             {
@@ -271,6 +274,7 @@ int main(int argc, char** argv)
         Fails([] { renderer::ValidateProjectRequirements(16, false, true, true); },
               "acceleration structures");
         Fails([] { renderer::ValidateProjectRequirements(64, true, false, true); }, "Ray Query");
+        Fails([] { renderer::ValidateProjectRequirements(128, true, false, true); }, "Ray Query");
         Fails([] { renderer::ValidateProjectRequirements(128, true, true, false); },
               "ray tracing pipeline");
         Fails([] { renderer::ValidateProjectRequirements(256, false, true, true); },
@@ -675,6 +679,22 @@ RWTexture2D<float4> Output : register(u0);
                                                     [name](const auto& pass)
                                                     { return pass.name == name && pass.live; }),
                                 "Composed ray tracing feature missing from graph");
+                    renderer.SelectPipeline("test.composed-reflection", settings);
+                    renderer.ValidateOptions(settings);
+                    const auto reflectionOnly = renderer.Render(color, rhi::State::CopySource,
+                                                                nullptr, false, {}, settings);
+                    runtime->Wait(reflectionOnly.completion);
+                    Require(std::ranges::any_of(reflectionOnly.graphSnapshot->passes,
+                                                [](const auto& pass)
+                                                { return pass.name == "RayTracing.Reflection.Trace" &&
+                                                         pass.live; }),
+                            "Reflection-only pipeline did not trace reflections");
+                    Require(std::ranges::none_of(reflectionOnly.graphSnapshot->passes,
+                                                 [](const auto& pass)
+                                                 { return pass.name == "RayTracing.Shadows" &&
+                                                          pass.live; }),
+                            "Reflection-only pipeline unexpectedly executed ray shadows");
+                    renderer.SelectPipeline("test.composed-raytracing", settings);
                     settings.reflectionHistory = true;
                     settings.environmentIntensity = .619f;
                     const auto projectFirst = renderer.Render(color, rhi::State::CopySource,
@@ -1053,7 +1073,8 @@ RWTexture2D<float4> Output : register(u0);
                                     std::vector<std::string>{
                                         "test.blue", "test.composed-deferred",
                                         "test.composed-forward", "test.composed-path",
-                                        "test.composed-raytracing", "test.deferred", "test.empty",
+                                        "test.composed-raytracing", "test.composed-reflection",
+                                        "test.deferred", "test.empty",
                                         "test.empty-ray", "test.empty-surface", "test.failure",
                                         "test.history", "test.history-other",
                                         "test.history-unpublished", "test.hot", "test.no-output",

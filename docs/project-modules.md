@@ -106,7 +106,8 @@ IBL、自发光和可见灯面。透明物体仍使用 Forward 照明。示例�
 
 空基底项目可进一步声明 `RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS` 和
 `RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS`，分别准备 Ray Query 阴影与反射
-Feature 所需输入。前者要求同时声明 Deferred 输入；后者要求同时声明阴影输入。
+Feature 所需输入。两者均要求同时声明 Deferred 输入；反射输入可单独请求，不要求
+Ray Query 阴影阶段。反射要求加速结构、Ray Query 和 Ray Tracing Pipeline 能力。
 标志隐含相关 Runtime 能力检查，不自动执行对应 Pass。
 `example.composed-raytracing` 从空基底组合这些 Feature；反射渐进历史按项目管线及视图
 隔离，切换管线不会将两套历史混用。当前组合仅允许空基底。

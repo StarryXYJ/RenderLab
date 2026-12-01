@@ -1612,7 +1612,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     std::vector<const assets::Mesh*> rayMeshSources;
     std::vector<std::string> rayGeometryKeys;
     std::vector<AccelerationScene::Instance> rayInstances;
-    if (rayTracing || projectSceneAcceleration)
+    if (rayTracing || projectSceneAcceleration || reflections)
     {
         if (rayTracing)
             self.EnsureRayQueryProgram();
@@ -1837,7 +1837,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     uint32_t reflectionOutput = 0, reflectionSamples = 0, reflectionSequence = 0;
     std::string temporalSignature;
     uint32_t temporalOutput = 0, temporalFrames = 0;
-    if (rayTracing || projectSceneAcceleration)
+    if (rayTracing || projectSceneAcceleration || reflections)
     {
         preparedAcceleration = self.accelerationScene.Build(graph, std::move(rayInstances));
         frame.rayTracing.scene = preparedAcceleration->topLevel;

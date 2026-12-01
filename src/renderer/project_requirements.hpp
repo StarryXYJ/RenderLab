@@ -36,8 +36,8 @@ inline void ValidateProjectPreparation(uint32_t base, uint32_t requirements)
         !(requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS))
         throw std::invalid_argument("Ray shadow inputs require deferred inputs");
     if ((requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) &&
-        !(requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS))
-        throw std::invalid_argument("Reflection inputs require ray shadow inputs");
+        !(requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS))
+        throw std::invalid_argument("Reflection inputs require deferred inputs");
     if ((requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) &&
         (base != RENDERLAB_PROJECT_EMPTY ||
          (requirements &
@@ -61,7 +61,7 @@ inline void ValidateProjectRequirements(uint32_t requirements, bool acceleration
         throw std::invalid_argument("Project pipeline requires acceleration structures");
     if ((requirements &
          (RENDERLAB_PROJECT_REQUIRE_RAY_QUERY | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
-          RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS)) &&
+          RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS | RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS)) &&
         !rayQuery)
         throw std::invalid_argument("Project pipeline requires Ray Query");
     if ((requirements &
