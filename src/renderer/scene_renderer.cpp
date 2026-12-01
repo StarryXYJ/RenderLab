@@ -1799,10 +1799,10 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     }
     const auto areaShadowSlice = self.ParameterBuffer(areaShadowData, uploads);
     std::vector<IndexedDrawInput> indexedInputs;
-    const bool indexedShadows = options.submission == GeometrySubmission::IndexedDirect &&
-                                self.snapshot.allInstances.size() +
-                                        self.snapshot.shadowCasters.size() <=
-                                    IndexedInstanceCapacity;
+    const bool indexedShadows =
+        options.submission == GeometrySubmission::IndexedDirect &&
+        self.snapshot.allInstances.size() + self.snapshot.shadowCasters.size() <=
+            IndexedInstanceCapacity;
     using IndexedKey = std::tuple<const Impl::MaterialInput*, shader::PassRole, bool>;
     std::map<IndexedKey, IndexedDrawInput> indexedTemplates;
     std::unordered_set<std::string_view> cpuVisible;
@@ -2323,13 +2323,13 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                   ? cpuVisible.contains(instance.id)
                   : math::Visible(self.snapshot.viewProjection, instance.bounds)))
             return;
-        const bool builtinIndexed = material.package->definition.assetId == builtin::Lit ||
-                                    material.package->definition.assetId ==
-                                        "9120dfaac72c5c1c88f3a41e3ac22447";
+        const bool builtinIndexed =
+            material.package->definition.assetId == builtin::Lit ||
+            material.package->definition.assetId == "9120dfaac72c5c1c88f3a41e3ac22447";
         const bool indexedShadow = indexedShadows && role == shader::PassRole::ShadowCaster &&
                                    areaShadowIndex < 0 && builtinIndexed;
-        const bool indexedDraw = indexedShadow ||
-                                 (indexed && role != shader::PassRole::ShadowCaster && !transparent);
+        const bool indexedDraw =
+            indexedShadow || (indexed && role != shader::PassRole::ShadowCaster && !transparent);
         const auto& w = instance.world;
         const math::Vec3 x{w.At(0, 0), w.At(1, 0), w.At(2, 0)},
             y{w.At(0, 1), w.At(1, 1), w.At(2, 1)}, z{w.At(0, 2), w.At(1, 2), w.At(2, 2)};
@@ -2341,8 +2341,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             {
                 auto input = found->second;
                 input.instance = instance;
-                input.cpuVisible = indexedShadow ||
-                    (self.snapshot.cpuVisibilityKnown && cpuVisible.contains(instance.id));
+                input.cpuVisible = indexedShadow || (self.snapshot.cpuVisibilityKnown &&
+                                                     cpuVisible.contains(instance.id));
                 input.mesh = &*mesh;
                 input.meshKey = model.id + "/" + mesh->id + "/" + model.key;
                 indexedInputs.push_back(std::move(input));
@@ -2429,8 +2429,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                 throw std::invalid_argument("Indexed raster supports built-in Lit/Unlit only");
             IndexedDrawInput input;
             input.instance = instance;
-            input.cpuVisible = indexedShadow ||
-                (self.snapshot.cpuVisibilityKnown && cpuVisible.contains(instance.id));
+            input.cpuVisible = indexedShadow || (self.snapshot.cpuVisibilityKnown &&
+                                                 cpuVisible.contains(instance.id));
             input.mesh = &*mesh;
             input.meshKey = model.id + "/" + mesh->id + "/" + model.key;
             input.reference = prepared.pipeline;
@@ -2654,8 +2654,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         self.indexedScene->Build(
             graph, indexedInputs, bindings, options.submission != GeometrySubmission::IndexedDirect,
             frame.opaque, frame.gbuffer, frame.shadowCasters,
-            options.submission == GeometrySubmission::GpuCulled,
-            options.cullingDiagnostics);
+            options.submission == GeometrySubmission::GpuCulled, options.cullingDiagnostics);
     }
     if (deferred)
     {

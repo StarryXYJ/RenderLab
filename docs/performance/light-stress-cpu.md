@@ -86,3 +86,9 @@ RTX 5060 Release、Gallery、960×540、Indexed Direct、固定视角、validati
 | Vulkan Deferred + GI | 0.854 / 0.847 | 0.666 / 0.596 |
 
 CPU Render 含提交但不含后续等待；GPU timing 开启，串行等待、固定场景和单设备短测不能换算为窗口 FPS。数据在 `out/cpu-analysis/shadow-*`。Indexed Direct 的 Lit/Unlit 方向阴影参与合批；面灯、其他提交方式、非内置材质和候选超容量仍走原路径。其他 GPU、长期交互及复杂动态场景未验证。
+
+### 材质与绑定候选排查
+
+同一 Gallery、DX12、Indexed Direct、Deferred，使用临时高频 owner-thread 探针统计进程约 305 帧（含预热、截图及初始化）。两次分别调用 Validate 1220 次和 Prepare 1830 次；常量处理区间累计 76.1/69.1 ms，包含块选择、打包、查找和缓冲绑定，并非单独 Pack 时间。探针额外读取时钟，初始化也在统计内，不代表稳态每帧分布。代码候选在每个不可变 ValidatedMaterial 中按块缓存打包字节；关闭 CPU 细分的 DX12 交错短测，Direct 旧 CPU Render 1.158/1.200、新 1.229/1.115 ms，Indexed Direct 旧 0.663/0.710、新 0.709/0.671 ms，没有稳定收益，候选已撤回。探针日志在 `out/cpu-analysis-material-*`，对照报告在 `out/cpu-analysis/material-cache-*`；没有把测量扩展到其他设备。
+
+阴影合批后该场景 Deferred / Deferred + GI 的 BindingGroup 创建由 29 / 30 降为 4 / 5 次每帧（DX12/Vulkan 探针短测）。每组含当帧资源及偏移，通用跨帧描述符复用需要额外的失效与在途寿命机制；当前没有证据证明其收益能覆盖复杂度，本轮未实现。

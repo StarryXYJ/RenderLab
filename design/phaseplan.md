@@ -4,10 +4,9 @@
 
 ## 当前状态
 
-- 光栅 CPU 优化 IN_PROGRESS（2026 年 12 月 1 日）：
-  - 方向光阴影 DONE：Indexed Direct 内置 Lit/Unlit 阴影按实例和绘制状态合批，保留离屏投射及原有回退。双后端项目渲染、索引场景和面灯回归 6/6，Gallery 26→3 次绘制、短测与边界见 [性能记录](../docs/performance/light-stress-cpu.md#gallery-方向光阴影合批2026-年-12-月-1-日)。
-  - 材质：拆分 Validate/Prepare 中的实际热点，按测量结果决定最小改动，覆盖编辑/热重载及双后端；没有稳定收益则不保留候选。
-  - BindingGroup：核对实际创建成本和资源生命周期，评估安全复用；仅在可验证收益且不破坏逐帧绑定时实施。
+- 光栅 CPU 优化 DONE（2026 年 12 月 1 日）：
+  - 方向光阴影 DONE：Indexed Direct 内置 Lit/Unlit 阴影按实例和绘制状态合批，保留离屏投射及原有回退。双后端项目渲染、索引场景和面灯回归 6/6，材质/索引/ReSTIR 历史复验 6/6；Release Editor 双后端自检通过。Gallery 26→3 次绘制、短测与边界见 [性能记录](../docs/performance/light-stress-cpu.md#gallery-方向光阴影合批2026-年-12-月-1-日)。
+  - 材质及 BindingGroup 排查 DONE：Gallery DX12 临时探针分解材质，帧内打包缓存候选无稳定性能收益已撤回；方向光合批已减少大部分逐对象 BindingGroup 创建，暂不引入跨帧缓存。测量及局限见 [性能记录](../docs/performance/light-stress-cpu.md#材质与绑定候选排查)。
 
 - CPU 性能与 ReSTIR 历史 DONE（2026 年 12 月 1 日）：
   - 历史 Buffer 子项 DONE：同描述版本变化时复用非当前槽并保留旧成功帧和完成点。Release RTX 5060 的 DX12/Vulkan project_render 与 restirgi_history 各 2/2；新增检查覆盖分配次数、失败/尺寸变更回滚、连续 16 帧版本变化及在途数据。运动窗口帧率及多设备尚未实测，契约见 [项目模块](../docs/project-modules.md)。

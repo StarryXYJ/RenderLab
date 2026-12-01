@@ -80,13 +80,13 @@ struct IndexedScene::Impl
                                   {12, rhi::BindingKind::SampledTexture},
                                   {13, rhi::BindingKind::SampledTexture},
                                   {14, rhi::BindingKind::SampledTexture}});
-        shadowLayout = runtime.CreateLayout({{2, rhi::BindingKind::ConstantBuffer},
-                                             {0, rhi::BindingKind::ReadOnlyBuffer, 2},
-                                             {1, rhi::BindingKind::ReadOnlyBuffer, 2},
-                                             {2, rhi::BindingKind::ReadOnlyBuffer, 2},
-                                             {16, rhi::BindingKind::SampledTexture, 1,
-                                              IndexedTextureCapacity},
-                                             {0, rhi::BindingKind::Sampler, 1}});
+        shadowLayout =
+            runtime.CreateLayout({{2, rhi::BindingKind::ConstantBuffer},
+                                  {0, rhi::BindingKind::ReadOnlyBuffer, 2},
+                                  {1, rhi::BindingKind::ReadOnlyBuffer, 2},
+                                  {2, rhi::BindingKind::ReadOnlyBuffer, 2},
+                                  {16, rhi::BindingKind::SampledTexture, 1, IndexedTextureCapacity},
+                                  {0, rhi::BindingKind::Sampler, 1}});
         shader::DxcCompiler compiler;
         const auto module = [&](rhi::ShaderStage stage, const char* entry)
         {
@@ -132,7 +132,9 @@ struct IndexedScene::Impl
         auto desc = input.reference->desc;
         desc.layout = input.shadow ? shadowLayout : layout;
         desc.vertex = input.shadow ? shadowVertexShader : vertexShader;
-        desc.pixel = input.shadow ? shadowPixelShader : input.gbuffer ? gbufferShader : forwardShader;
+        desc.pixel = input.shadow    ? shadowPixelShader
+                     : input.gbuffer ? gbufferShader
+                                     : forwardShader;
         auto result = runtime.CreatePipeline(std::move(desc));
         if (std::ranges::find(pipelines, result) == pipelines.end())
         {
@@ -246,7 +248,8 @@ void IndexedScene::Build(rendergraph::Graph& graph, const std::vector<IndexedDra
     objects.reserve(inputs.size());
     std::map<const rhi::Pipeline*, std::shared_ptr<rhi::Pipeline>> framePipelines;
     std::vector<Batch> batches;
-    std::map<std::tuple<int32_t, const rhi::Pipeline*, uint32_t, bool, bool>, uint32_t> batchIndices;
+    std::map<std::tuple<int32_t, const rhi::Pipeline*, uint32_t, bool, bool>, uint32_t>
+        batchIndices;
     for (const auto& input : inputs)
     {
         auto material = input.material;
@@ -276,12 +279,13 @@ void IndexedScene::Build(rendergraph::Graph& graph, const std::vector<IndexedDra
         if (!framePipelines.contains(input.reference.get()))
             framePipelines.emplace(input.reference.get(), self.Pipeline(input));
         const auto& pipeline = framePipelines.at(input.reference.get());
-        const auto key =
-            std::tuple{input.queue, pipeline.get(), input.stencilReference, input.gbuffer, input.shadow};
+        const auto key = std::tuple{input.queue, pipeline.get(), input.stencilReference,
+                                    input.gbuffer, input.shadow};
         if (!batchIndices.contains(key))
         {
             batchIndices[key] = static_cast<uint32_t>(batches.size());
-            batches.push_back({pipeline, input.queue, input.stencilReference, input.gbuffer, input.shadow, {}});
+            batches.push_back(
+                {pipeline, input.queue, input.stencilReference, input.gbuffer, input.shadow, {}});
         }
         const auto batch = batchIndices.at(key);
         const auto& mesh = self.meshes.at(input.meshKey);
@@ -342,8 +346,8 @@ void IndexedScene::Build(rendergraph::Graph& graph, const std::vector<IndexedDra
         }
         argumentCounts.push_back(static_cast<uint32_t>(arguments.size()) - offsets.back());
     }
-    self.stats.visible = static_cast<uint32_t>(
-        std::ranges::count_if(inputs, [](const auto& input) { return !input.shadow && input.cpuVisible; }));
+    self.stats.visible = static_cast<uint32_t>(std::ranges::count_if(
+        inputs, [](const auto& input) { return !input.shadow && input.cpuVisible; }));
     if (!gpuCulling && visible.empty())
         return;
     Require(!indirect ||
@@ -484,12 +488,12 @@ void IndexedScene::Build(rendergraph::Graph& graph, const std::vector<IndexedDra
         draw.indices = "Indexed.Indices";
         draw.stencilReference = batch.stencil;
         draw.queue = batch.queue;
-        draw.buffers = batch.shadow
-                           ? std::vector<BufferBinding>{frame.shadow, objectBinding, materialBinding,
-                                                        visibleBinding}
-                           : std::vector<BufferBinding>{frame.view, frame.lighting, frame.shadow,
-                                                        frame.area, frame.areaShadow, objectBinding,
-                                                        materialBinding, visibleBinding};
+        draw.buffers = batch.shadow ? std::vector<BufferBinding>{frame.shadow, objectBinding,
+                                                                 materialBinding, visibleBinding}
+                                    : std::vector<BufferBinding>{frame.view,       frame.lighting,
+                                                                 frame.shadow,     frame.area,
+                                                                 frame.areaShadow, objectBinding,
+                                                                 materialBinding,  visibleBinding};
         for (uint32_t i = 0; i < IndexedTextureCapacity; ++i)
             draw.textures.push_back({16, textureNames[i < textureNames.size() ? i : 0], 1, i});
         if (!batch.shadow)
