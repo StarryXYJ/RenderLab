@@ -1,12 +1,12 @@
 #include "math/math.hpp"
 #include "renderer/deferred.hpp"
+#include "renderer/project_compute.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_ray_scene.hpp"
 #include "renderer/project_settings.hpp"
 #include "rendergraph/graph.hpp"
 #include "rhi/runtime.hpp"
-#include "shader/dxc_compiler.hpp"
 
 #include <array>
 #include <cstdint>
@@ -101,19 +101,6 @@ uint64_t HistoryRevision(const Parameters& p, uint64_t acceleration, uint32_t wi
 std::shared_ptr<rhi::Pipeline> CreateDirectProgram(renderer::ProjectPipelineContext& context,
                                                    const std::string& entry)
 {
-    auto& runtime = context.Runtime();
-    shader::DxcCompiler compiler;
-    shader::ProgramRequest request;
-    request.entry = {rhi::ShaderStage::Compute,
-                     context.Project().root / "ReSTIRGISource/direct.hlsl", entry};
-    request.target = context.ShaderTarget();
-    request.targetProfile = "cs_6_5";
-    request.includeDirectories.push_back(context.Project().engine / "RenderLab");
-    if (request.target == shader::Target::Spirv)
-        request.defines["SPIRV"] = "1";
-    rhi::PipelineDesc desc;
-    desc.compute =
-        runtime.CreateShader(rhi::ShaderStage::Compute, compiler.Compile(request), entry);
     std::vector<rhi::BindingDesc> bindings{
         {0, rhi::BindingKind::AccelerationStructure}, {1, rhi::BindingKind::SampledTexture},
         {2, rhi::BindingKind::SampledTexture},        {3, rhi::BindingKind::SampledTexture},
@@ -126,8 +113,8 @@ std::shared_ptr<rhi::Pipeline> CreateDirectProgram(renderer::ProjectPipelineCont
     }
     if (entry == "SpatialMain")
         bindings.push_back({9, rhi::BindingKind::ReadOnlyBuffer});
-    desc.layout = runtime.CreateLayout(std::move(bindings));
-    return runtime.CreatePipeline(std::move(desc));
+    return renderer::CreateProjectComputePipeline(
+        context, context.Project().root / "ReSTIRGISource/direct.hlsl", entry, std::move(bindings));
 }
 } // namespace
 

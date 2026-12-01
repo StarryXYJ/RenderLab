@@ -1,6 +1,7 @@
 #include "math/math.hpp"
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
+#include "renderer/project_compute.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
@@ -8,7 +9,6 @@
 #include "renderer/project_settings.hpp"
 #include "rendergraph/graph.hpp"
 #include "rhi/runtime.hpp"
-#include "shader/dxc_compiler.hpp"
 
 #include <array>
 #include <cstddef>
@@ -81,18 +81,6 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
         "restirgi.baseline.compute",
         [&]
         {
-            renderlab::shader::DxcCompiler compiler;
-            renderlab::shader::ProgramRequest request;
-            request.entry = {renderlab::rhi::ShaderStage::Compute,
-                             context.Project().root / "ReSTIRGISource/indirect.hlsl", "CSMain"};
-            request.target = context.ShaderTarget();
-            request.targetProfile = "cs_6_5";
-            request.includeDirectories.push_back(context.Project().engine / "RenderLab");
-            if (request.target == renderlab::shader::Target::Spirv)
-                request.defines["SPIRV"] = "1";
-            renderlab::rhi::PipelineDesc desc;
-            desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
-                                                compiler.Compile(request), "CSMain");
             std::vector<renderlab::rhi::BindingDesc> layout = {
                 {0, renderlab::rhi::BindingKind::AccelerationStructure},
                 {1, renderlab::rhi::BindingKind::SampledTexture},
@@ -108,8 +96,9 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
             layout.push_back({14, renderlab::rhi::BindingKind::StorageBuffer});
             layout.push_back({15, renderlab::rhi::BindingKind::ReadOnlyBuffer});
             layout.push_back({17, renderlab::rhi::BindingKind::ReadOnlyBuffer});
-            desc.layout = runtime.CreateLayout(std::move(layout));
-            return runtime.CreatePipeline(std::move(desc));
+            return CreateProjectComputePipeline(
+                context, context.Project().root / "ReSTIRGISource/indirect.hlsl", "CSMain",
+                std::move(layout));
         });
     const auto& snapshot = context.Scene();
     Parameters parameters;
@@ -277,19 +266,6 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
             "restirgi.spatial.compute",
             [&]
             {
-                renderlab::shader::DxcCompiler compiler;
-                renderlab::shader::ProgramRequest request;
-                request.entry = {renderlab::rhi::ShaderStage::Compute,
-                                 context.Project().root / "ReSTIRGISource/indirect.hlsl",
-                                 "SpatialMain"};
-                request.target = context.ShaderTarget();
-                request.targetProfile = "cs_6_5";
-                request.includeDirectories.push_back(context.Project().engine / "RenderLab");
-                if (request.target == renderlab::shader::Target::Spirv)
-                    request.defines["SPIRV"] = "1";
-                renderlab::rhi::PipelineDesc desc;
-                desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
-                                                    compiler.Compile(request), "SpatialMain");
                 std::vector<renderlab::rhi::BindingDesc> layout = {
                     {0, renderlab::rhi::BindingKind::AccelerationStructure},
                     {1, renderlab::rhi::BindingKind::SampledTexture},
@@ -303,8 +279,9 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
                 layout.push_back({12, renderlab::rhi::BindingKind::StorageTexture});
                 layout.push_back({13, renderlab::rhi::BindingKind::SampledTexture});
                 layout.push_back({16, renderlab::rhi::BindingKind::ReadOnlyBuffer});
-                desc.layout = runtime.CreateLayout(std::move(layout));
-                return runtime.CreatePipeline(std::move(desc));
+                return CreateProjectComputePipeline(
+                    context, context.Project().root / "ReSTIRGISource/indirect.hlsl", "SpatialMain",
+                    std::move(layout));
             });
         graph.CreateTexture(
             "ReSTIRGI.SpatialOutput",

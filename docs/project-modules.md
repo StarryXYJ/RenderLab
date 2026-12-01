@@ -71,6 +71,12 @@ Pipeline；重复访问同一 ID 复用对象，类型不一致或超过 256 项
 也不提供失败帧自动回滚，项目应在成功提交后发布需要事务语义的数据；跨帧图资源使用
 下文的 History。项目模块必须与宿主同构建，且不得将临时图句柄放进缓存。
 
+项目可使用 `renderer/project_compute.hpp` 的 `CreateProjectComputePipeline` 同步编译
+Compute 入口并创建管线：传入完整源码路径、入口名和显式绑定布局，可指定 Shader profile；
+函数使用项目的 Shader 目标、引擎公共 include 和 SPIR-V 宏。调用者可通过 `context.State`
+缓存结果，仍负责布局与 Graph 资源声明。此函数在 Runtime 所有线程同步编译，不监视文件、
+校验反射布局或提供热更新；需要热更新时继续使用 `HotComputePipeline` 和项目帧事务。
+
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
 `CameraDepth` 和显示资源，尚未开放全部内置阶段所需的独立准备；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
