@@ -69,7 +69,10 @@ public:
     /// Add one built-in stage at its standard order. Transparent requires its predecessor name.
     RenderPipelineBuilder& AddBuiltinStage(BuiltinStage stage, std::string dependency = {});
     /// Frame preparation requested by built-in stages only; custom Feature needs remain explicit.
-    uint32_t PreparationRequirements() const { return preparationRequirements_; }
+    uint32_t PreparationRequirements() const
+    {
+        return preparationRequirements_;
+    }
     RenderPipeline Create() const;
 
 private:

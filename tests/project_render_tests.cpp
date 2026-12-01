@@ -249,6 +249,12 @@ int main(int argc, char** argv)
                         project.deferredLighting == builtin.deferredLighting &&
                         project.gbuffer == builtin.gbuffer && project.reflections == builtin.reflections,
                     "Built-in and composed preparation differ");
+            const auto projectLight = renderer::ResolvePipelinePreparation(
+                renderer::PipelineType::Forward, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                                     RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING);
+            Require(projectLight.projectLocalLighting && projectLight.deferredLighting &&
+                        !builtin.projectLocalLighting,
+                    "Project local lighting preparation flag was lost");
             const auto onlyGBuffer = renderer::ResolvePipelinePreparation(
                 renderer::PipelineType::Forward, RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS);
             Require(onlyGBuffer.gbuffer && !onlyGBuffer.deferredLighting &&

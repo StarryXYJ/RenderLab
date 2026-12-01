@@ -1461,7 +1461,6 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     auto& self = *impl_;
     bool emptyProjectPipeline = false;
     uint32_t projectRequirements = 0;
-    bool projectLocalLighting = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1484,6 +1483,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         self.memoryAlias = options.memoryAlias;
     }
     const auto preparation = ResolvePipelinePreparation(options.pipeline, projectRequirements);
+    const bool projectLocalLighting = preparation.projectLocalLighting;
     const bool pathTracing = preparation.path;
     const bool rayTracing = preparation.rayShadows;
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)

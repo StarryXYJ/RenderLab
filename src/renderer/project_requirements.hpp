@@ -23,11 +23,14 @@ struct PipelinePreparation
 {
     bool path = false, rayShadows = false, deferredLighting = false, gbuffer = false;
     bool sceneAcceleration = false, sceneSurfaces = false, reflections = false;
+    bool projectLocalLighting = false;
 };
 
 inline PipelinePreparation ResolvePipelinePreparation(PipelineType base, uint32_t requirements)
 {
     PipelinePreparation result;
+    result.projectLocalLighting =
+        (requirements & RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING) != 0;
     result.path = base == PipelineType::PathTracing ||
                   (requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) != 0;
     result.rayShadows = base == PipelineType::RayTracing || result.path ||
@@ -37,8 +40,8 @@ inline PipelinePreparation ResolvePipelinePreparation(PipelineType base, uint32_
     result.gbuffer = result.deferredLighting ||
                      (requirements & RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS) != 0;
     result.sceneSurfaces = (requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
-    result.sceneAcceleration = result.sceneSurfaces ||
-        (requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
+    result.sceneAcceleration =
+        result.sceneSurfaces || (requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
     result.reflections = base == PipelineType::RayTracing ||
                          (requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) != 0;
     return result;

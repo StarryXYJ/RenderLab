@@ -74,11 +74,16 @@ RenderPipelineBuilder& RenderPipelineBuilder::AddBuiltinStage(BuiltinStage stage
     case BuiltinStage::GBuffer:
         return add(std::make_shared<GBufferFeature>(), 1, RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS);
     case BuiltinStage::RayShadows:
-        return add(std::make_shared<RayQueryShadowFeature>(), 2, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS);
+        return add(std::make_shared<RayQueryShadowFeature>(), 2,
+                   RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                       RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS);
     case BuiltinStage::DeferredLighting:
-        return add(std::make_shared<DeferredLightingFeature>(), 3, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
+        return add(std::make_shared<DeferredLightingFeature>(), 3,
+                   RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
     case BuiltinStage::RayReflections:
-        return add(std::make_shared<RayReflectionFeature>(), 4, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
+        return add(std::make_shared<RayReflectionFeature>(), 4,
+                   RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                       RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
     case BuiltinStage::Transparent:
         if (dependency.empty())
             dependency = "Forward.Opaque";
