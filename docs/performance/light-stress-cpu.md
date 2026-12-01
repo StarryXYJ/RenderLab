@@ -67,3 +67,9 @@ RTX 5060 Vulkan Release、960×540、CPU profiling on、30 帧预热/200 帧测�
 ## 合并后验收（2026 年 11 月 12 日）
 
 整合 `cd2d48a` 的 Release 原生目标构建通过，Graph 契约及 DX12/Vulkan RHI、描述符数组、材质、面灯光栅、路径和反射回归 13/13。主工作区托管 Debug/原生 Release Editor 已重建，桥接 DLL 与原生 Release 输出的 SHA-256 一致。RTX 5060、Vulkan Forward、八点灯、validation on、profiling on、target-fps 0，预热 2 秒/测量 5 秒，215 个样本、无丢样，Native P95 25.04 ms、Render P95 23.96 ms；正常退出、validation errors、资源残留和 worker_failed 为零。日志 `D:/Personal/RenderLab/out/vulkan-merged-editor/`。该有限窗口短测不覆盖真实交互、其他设备及长期运行；其他并行工作未纳入本次验收。
+
+## Gallery 与 ReSTIR 上传（2026 年 12 月 1 日）
+
+RTX 5060、DX12 Release、Gallery、960×540、固定相机，validation off、CPU profiling on，预热 30 帧、测量 120 帧。Deferred + GI 将参数与视图历史数据合并进一次上传；四次按新、旧、旧、新顺序运行，旧/新 `rhiBufferCreateMs` 均值为 0.462/0.444 → 0.322/0.303 ms，CPU Render 为 1.527/1.532 → 1.408/1.314 ms，每帧 Buffer 创建从 3 降到 2 次。GPU Pass 均值为 0.494–0.504 ms。对照只改变项目模块，日志与报告在 `out/cpu-opt-gallery/paired-*`。串行等待、探针开销和单设备短测不能换算为 Editor 窗口 FPS；没有测相机运动或其他设备。
+
+同条件单次补充观察，Forward / Deferred / Deferred + GI 的 RHI BindingGroup 创建分别为 53 / 54 / 55 次每帧；Buffer 创建分别为 0 / 1 / 2 次每帧。计数不能直接证明它们是最主要瓶颈，也不能将不同管线的总耗时差直接归因于这些操作。材质调用的进一步分解、跨帧缓存失效规则和关闭探针的窗口实测仍需另行验证。

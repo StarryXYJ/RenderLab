@@ -169,22 +169,19 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
         "restirgi.temporal", "view", {80, renderlab::rhi::Memory::Device, "", true}, revision);
     parameters.options[2] =
         temporalReuse && history.previousValid && viewHistory.previousValid ? 1.f : 0.f;
-    auto viewUpload =
-        runtime.CreateBuffer({80, renderlab::rhi::Memory::Upload, "ReSTIRGI.ViewUpload"});
-    auto viewBytes = viewUpload->Map();
-    std::memcpy(viewBytes.data(), parameters.viewProjection.data(), 64);
-    std::memset(viewBytes.data() + 64, 0, 16);
-    std::memcpy(viewBytes.data() + 64, &parameters.submissionIndex, 4);
-    const auto viewSource = graph.ImportBuffer("ReSTIRGI.ViewUpload", viewUpload,
-                                               {renderlab::rhi::State::HostWrite, true});
+    constexpr size_t viewOffset = sizeof(Parameters);
+    std::array<std::byte, viewOffset + 80> upload{};
+    std::memcpy(upload.data(), &parameters, sizeof(parameters));
+    std::memcpy(upload.data() + viewOffset, parameters.viewProjection.data(), 64);
+    std::memcpy(upload.data() + viewOffset + 64, &parameters.submissionIndex, 4);
+    const auto parameterBuffer =
+        UploadProjectBuffer(graph, runtime, "ReSTIRGI.Parameters", upload);
     auto viewCopy = graph.AddCopyPass("ReSTIRGI.SaveView");
-    viewCopy.ReadBuffer(viewSource);
+    viewCopy.ReadBuffer(parameterBuffer);
     const auto currentView = viewCopy.WriteBuffer(viewHistory.current);
     viewCopy.Execute([=](renderlab::rendergraph::CopyContext& command)
-                     { command.Copy(viewSource, currentView, 80); });
+                     { command.Copy(parameterBuffer, currentView, 80, viewOffset); });
     context.History().Publish(currentView);
-    const auto parameterBuffer = UploadProjectBuffer(
-        graph, runtime, "ReSTIRGI.Parameters", std::as_bytes(std::span{&parameters, 1}));
     graph.CreateTexture("ReSTIRGI.Output", {camera.width, camera.height,
                                             renderlab::rhi::Format::Rgba32Float, true, false});
     auto previous = history.previous;
