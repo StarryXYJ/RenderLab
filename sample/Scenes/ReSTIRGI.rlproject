@@ -10,5 +10,15 @@
       "Library/Modules/restirgi.dll"
     ],
     "defaultPipeline": "restirgi.baseline"
+  },
+  "reload": {
+    "version": 1,
+    "buildOnOpen": true,
+    "watch": ["ReSTIRGISource"],
+    "command": "pwsh",
+    "arguments": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ReSTIRGISource/build-reload.ps1"],
+    "artifacts": [
+      { "candidate": "restirgi.dll", "module": "Library/Modules/restirgi.dll" }
+    ]
   }
 }

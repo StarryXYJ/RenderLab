@@ -32,6 +32,87 @@ public class ProjectReloadTests
     public void TearDown() => Directory.Delete(root, true);
 
     [Test]
+    public void BuildOnOpenRequiresExplicitProjectDeclaration()
+    {
+        Assert.That(ProjectReloadPlan.ForOpen(manifest), Is.Null);
+        File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("\"version\":1,",
+            "\"version\":1,\"buildOnOpen\":true,"));
+        Assert.That(ProjectReloadPlan.ForOpen(manifest)!.BuildOnOpen, Is.True);
+    }
+
+    [Test]
+    public async Task BuildOnOpenPublishesCandidateAfterClosingCurrentSession()
+    {
+        var plan = ProjectReloadPlan.Load(manifest);
+        var closed = false;
+        await ProjectReload.BuildAndOpenAsync(plan, () =>
+        {
+            Assert.That(File.ReadAllText(module), Is.EqualTo("old"));
+            closed = true;
+        }, _ =>
+        {
+            Assert.That(closed, Is.True);
+            Assert.That(File.ReadAllText(module), Is.EqualTo("new"));
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+        Assert.That(File.ReadAllText(module), Is.EqualTo("new"));
+    }
+
+    [Test]
+    public void BuildOnOpenRestoresExistingModuleAfterFailedFirstFrame()
+    {
+        var plan = ProjectReloadPlan.Load(manifest);
+        var closes = 0;
+        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await ProjectReload.BuildAndOpenAsync(plan, () => ++closes, _ =>
+            {
+                Assert.That(File.ReadAllText(module), Is.EqualTo("new"));
+                throw new InvalidOperationException("first frame");
+            }, CancellationToken.None));
+        Assert.That(closes, Is.EqualTo(2));
+        Assert.That(File.ReadAllText(module), Is.EqualTo("old"));
+    }
+
+    [Test]
+    public void BuildOnOpenFailureDoesNotCloseCurrentProject()
+    {
+        var plan = ProjectReloadPlan.Load(manifest) with { Arguments = ["-NoProfile", "-Command", "exit 7"] };
+        var closes = 0;
+        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await ProjectReload.BuildAndOpenAsync(plan, () => ++closes, _ => Task.CompletedTask,
+                CancellationToken.None));
+        Assert.That(closes, Is.Zero);
+        Assert.That(File.ReadAllText(module), Is.EqualTo("old"));
+    }
+
+    [Test]
+    public void BuildOnOpenRemovesNewModuleAfterFailure()
+    {
+        File.Delete(module);
+        var plan = ProjectReloadPlan.Load(manifest);
+        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await ProjectReload.BuildAndOpenAsync(plan, () => { }, _ =>
+                throw new InvalidOperationException("first frame"), CancellationToken.None));
+        Assert.That(File.Exists(module), Is.False);
+    }
+
+    [Test]
+    public async Task BuildPassesEditorConfigurationToProject()
+    {
+        var plan = ProjectReloadPlan.Load(manifest) with
+        {
+            Arguments = ["-NoProfile", "-Command",
+                "[IO.File]::WriteAllText((Join-Path $env:RENDERLAB_RELOAD_DIR 'new.dll'), $env:RENDERLAB_RELOAD_CONFIGURATION)"]
+        };
+        await ProjectReload.BuildAsync(plan, staging, CancellationToken.None);
+#if DEBUG
+        Assert.That(File.ReadAllText(Path.Combine(staging, "new.dll")), Is.EqualTo("Debug"));
+#else
+        Assert.That(File.ReadAllText(Path.Combine(staging, "new.dll")), Is.EqualTo("Release"));
+#endif
+    }
+
+    [Test]
     public async Task BuildDoesNotTouchActiveModuleAndActivationUsesCandidate()
     {
         var plan = ProjectReloadPlan.Load(manifest);
@@ -118,6 +199,25 @@ public class ProjectReloadTests
         Assert.That(result.Error!.Message, Is.EqualTo("first frame"));
         Assert.That(result.RollbackError!.Message, Is.EqualTo("cannot close candidate"));
         Assert.That(Directory.GetFiles(staging, "0.dll", SearchOption.AllDirectories).Length, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CancellationStopsBuildProcessImmediately()
+    {
+        var pidFile = Path.Combine(staging, "pid.txt");
+        var plan = ProjectReloadPlan.Load(manifest) with
+        {
+            Arguments = ["-NoProfile", "-Command",
+                "[IO.File]::WriteAllText((Join-Path $env:RENDERLAB_RELOAD_DIR 'pid.txt'), $PID); Start-Sleep -Seconds 20"]
+        };
+        using var cancellation = new CancellationTokenSource();
+        var build = ProjectReload.BuildAsync(plan, staging, cancellation.Token);
+        for (var i = 0; i < 100 && !File.Exists(pidFile); ++i) { await Task.Delay(50); }
+        Assert.That(File.Exists(pidFile), Is.True, "Build process did not start");
+        using var process = System.Diagnostics.Process.GetProcessById(int.Parse(File.ReadAllText(pidFile)));
+        cancellation.Cancel();
+        Assert.That(process.WaitForExit(5000), Is.True, "Cancelled build process was left running");
+        Assert.CatchAsync<OperationCanceledException>(async () => await build);
     }
 
     [Test]

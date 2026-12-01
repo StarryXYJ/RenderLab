@@ -259,7 +259,15 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 
 `SceneRenderer` 的 `SceneRenderOptions.projectPipeline` 可指定已注册项目管线。旧式节点列表使用 Forward 基底，按节点声明顺序插入 Pass；构图表的基底与输出规则见上文。Graph 负责依赖、剔除和同步，顺序边不会保活无输出的 Pass。节点失败或管线不存在会报告错误；项目自定义设备能力声明尚未提供。
 
-`sample/Experiment/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。Editor 的 File / Build and Reload Project 可执行项目清单的 `reload` 声明，构建成功后重建当前项目会话；仅支持声明的原生模块，C# 设置程序集构建/重载不在此入口范围内。构建命令在项目根目录运行，获得环境变量 `RENDERLAB_RELOAD_DIR`，必须把候选模块写入该空目录，不得覆盖活动 DLL。声明包含 `version: 1`、可执行文件 `command`、逐项传参的 `arguments`，以及 `artifacts` 数组：每项 `candidate` 相对候选目录，`module` 必须是 `rendering.modules` 中声明的项目相对路径。项目构建脚本在点击入口时执行，只应对可信项目使用。
+`sample/Experiment/ExperimentSource` 是项目自行提供 CMake 目标和节点的可运行示例，通过可选的 `RENDERLAB_PROJECT_SOURCE_DIR` 加入同一引擎构建；该目录中的 CMake 脚本会在配置时执行，只应指定可信项目。`example_project_all` 构建并部署示例的 C++ 模块和 C# 设置程序集，`example_project` 保留原生构建入口；示例清单引用项目默认快照和设置程序集。构建与运行步骤见 [手册](../manual/build.md#项目渲染模块示例)。Editor 的 File / Build and Reload Project 可执行项目清单的 `reload` 声明，构建成功后重建当前项目会话；仅支持声明的原生模块，C# 设置程序集构建/重载不在此入口范围内。构建命令在项目根目录运行，获得环境变量 `RENDERLAB_RELOAD_DIR`，必须把候选模块写入该空目录，不得覆盖活动 DLL。声明包含 `version: 1`、可执行文件 `command`、逐项传参的 `arguments`，以及 `artifacts` 数组：每项 `candidate` 相对候选目录，`module` 必须是 `rendering.modules` 中声明的项目相对路径。`reload.buildOnOpen: true` 显式启用 Editor 打开项目时的候选构建；未声明时沿用原有行为。
+Editor 向构建进程传递 `RENDERLAB_RELOAD_CONFIGURATION`（Debug 或 Release）和可用时的
+`RENDERLAB_EDITOR_NATIVE_DIR`，供项目选择匹配宿主的构建树及依赖。构建失败前不会关闭
+当前会话；候选加载或首帧失败时恢复原项目 DLL，切换项目时恢复前一会话。关闭 Editor 会
+取消构建并终止子进程树。构建命令由项目提供，打开时会自动执行，必须只打开可信项目。
+
+ReSTIR GI 项目启用了打开时构建与 C++ 源码监听，候选模块在独立 Debug/Release 构建树
+中生成，不由 VS Editor 构建硬编码。当前模块仍与同构建的引擎静态库链接，尚不是稳定的
+独立 SDK；ReSTIR GI 的 HLSL 尚未接入 Shader 热更新，重新打开项目会重新加载 Shader。
 
 项目可在 `reload.watch` 中声明项目根目录内的源码目录，例如 `"watch": ["ExperimentSource"]`。Editor 打开项目后递归监听 C/C++ 源文件、头文件和 CMake 文件；保存安静 750 ms 后自动构建并重载，连续保存会合并。HLSL 和 C# 不触发此构建，项目内 Shader 使用自己的热更新路径。构建期间再次修改时丢弃候选并重新构建；失败保留旧会话并在状态栏和 Log 报告，下一次修改后重试。项目切换时更换监听目录；源码目录应排除构建输出。监听器异常写入 Log，外部依赖和引擎目录未被声明时不会触发构建；修改监听声明后需要重新打开项目。可继续使用手动构建入口。
 

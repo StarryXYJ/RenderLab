@@ -468,7 +468,11 @@ python -m unittest discover -s tools/benchmark -p "test_*.py"
 
 IDE 打开根目录 `RenderLab.slnx`，以 `RenderLab.Editor` 为启动项目。Visual Studio 普通构建会通过 CMake 配置并增量构建原生 Bridge，再复制 DLL 和 Shader；设计时构建不会启动 CMake。Debug 和 Release 默认分别使用 `out/build/editor-debug` 和 `out/build/editor-release`，可用 MSBuild 属性或环境变量 `NativeBuildDir` 指定已有构建树，单配置构建树的配置必须匹配。首次配置需要可用的依赖来源；离线环境可先按本手册配置原生构建树和依赖，再指定该目录。IDE 的快速最新检查已关闭，以便原生源码变更触发构建。
 
-项目原生模块仍由对应项目构建，须与 Editor 使用同源码、编译器及 Debug/Release 配置；运行中加载的 DLL 不能覆盖。VS 构建 Editor 不会自动重建运行时选择的任意项目模块。直接使用 `dotnet build` 时仍须先构建 Bridge，或使用下方脚本；根目录 `global.json` 锁定 SDK，`Directory.Build.props` 将托管产物放到 `out/dotnet/<项目名>/{bin,obj}`。
+项目原生模块由对应项目构建，须与 Editor 使用同源码、编译器及 Debug/Release 配置。
+VS 只构建 Editor；项目清单显式启用 `reload.buildOnOpen` 后，Editor 打开该项目时会先
+自动构建候选模块，验证首帧后启用。直接使用 `dotnet build` 时仍须先构建 Bridge，或使用
+下方脚本；根目录 `global.json` 锁定 SDK，`Directory.Build.props` 将托管产物放到
+`out/dotnet/<项目名>/{bin,obj}`，Editor 的 Debug/Release 恢复中间文件各自隔离。
 
 额外需要 .NET SDK 10.0.401（根目录 global.json 允许同 feature band 的更新补丁）和 PowerShell 7。Avalonia/Fonts.Inter 固定 12.0.5，AutoSettingUI.Avalonia12 固定 2.0.0，CommunityToolkit.Mvvm 8.4.1、Microsoft.Extensions.DependencyInjection 10.0.0；Debug 开发工具使用模板的 AvaloniaUI.DiagnosticsSupport 2.2.3。包图由 `src/editor/managed/RenderLab.Editor/packages.lock.json` 锁定。AutoSettingUI 依赖及主题已接入，项目自定义配置界面仍在开发。宿主作为后续 Editor 的 MVVM/DI 骨架复用，目前只支持 Windows x64，属于 M7.1 的提前集成试验；模块职责、生命周期和未验证边界见 [宿主契约](../docs/editor-host.md)。
 
@@ -605,7 +609,7 @@ Forward 渲染阶段的 C++ 构图回调。它将清空后的 `CameraColor` 指�
 产生可见的时序红色信号。示例的 revision 覆盖参数、视图矩阵和实例身份/变换；原地修改材质
 或几何资产时需要自行失效历史。首次使用同步编译，后续修改该 Compute Shader 或其 include 会在后台编译；Editor 将候选在成功提交的帧中应用，失败时保留旧版本并记录日志。`example.rayquery` 使用 Ray Tracing 基底和项目内
 `ray_query.hlsl`，红色表示场景遮挡、绿色表示未遮挡，背景为黑色。需要设备支持当前光追基底。
-升级到 Graph ABI 18 后须重新构建项目模块。
+升级到 Graph ABI 20 后须重新构建项目模块。
 
 从示例创建独立课题时，可以把 `Assets`、`ProjectSettings`、`ExperimentSource` 和
 `Experiment.rlproject` 复制到新的项目根目录，修改清单 `id` 为新的 32 位小写 UUID，按需
@@ -641,7 +645,7 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 
 ### ReSTIR GI 项目基线
 
-打开 `sample/Scenes/ReSTIRGI.rlproject`，默认场景是 Cornell Box，默认管线为 Deferred 加 GI。Editor 的 Render Settings 管线列表和 Player 的 `--pipeline` 可选择下列模式。
+打开 `sample/Scenes/ReSTIRGI.rlproject`，默认场景是 Cornell Box，默认管线为 Deferred 加 GI。Editor 的 Render Settings 管线列表和 Player 的 `--pipeline` 可选择下列模式。 在 VS 以 `RenderLab.Editor` 启动后打开该项目，Editor 会先在独立的对应配置构建树中构建项目 DLL；首次构建可能较慢。运行时保存项目 C++、头文件或 CMake 代码会自动构建并热重载，失败保留原会话。当前 HLSL 不会触发此热重载；重开项目可加载修改后的 Shader。项目构建会执行项目清单中的命令，只应打开可信项目。
 
 | 整图组合 | Player 参数 | 不透明主表面 |
 | --- | --- | --- |

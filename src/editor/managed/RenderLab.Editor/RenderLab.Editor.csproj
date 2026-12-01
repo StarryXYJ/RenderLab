@@ -42,7 +42,10 @@
   </Target>
   <Target Name="BuildNativeBridge" BeforeTargets="PrepareForBuild"
           Condition="'$(BuildingInsideVisualStudio)' == 'true' and '$(DesignTimeBuild)' != 'true'">
-    <Exec Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(RenderLabRoot)tools/build-editor-native.ps1&quot; -NativeBuildDir &quot;$(NativeBuildDir)&quot; -Configuration &quot;$(Configuration)&quot;" />
+    <Exec UseUtf8Encoding="Always" Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(RenderLabRoot)tools/build-editor-native.ps1&quot; -NativeBuildDir &quot;$(NativeBuildDir)&quot; -Configuration &quot;$(Configuration)&quot;" />
+  </Target>
+  <Target Name="WriteNativeBuildInfo" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <WriteLinesToFile File="$(TargetDir)renderlab-native-build.txt" Lines="$(NativeBuildDir)" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
   <Target Name="CheckNativeBridge" BeforeTargets="PrepareForBuild" DependsOnTargets="BuildNativeBridge"
           Condition="'$(DesignTimeBuild)' != 'true'">

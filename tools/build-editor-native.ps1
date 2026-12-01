@@ -5,7 +5,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$env:VSLANG = '1033'
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $nativeDir = [IO.Path]::GetFullPath($NativeBuildDir, $repoRoot)
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -20,6 +19,12 @@ foreach ($entry in $environment) {
     $split = $entry.IndexOf('=')
     if ($split -gt 0) { [Environment]::SetEnvironmentVariable($entry.Substring(0, $split), $entry.Substring($split + 1)) }
 }
+# VsDevCmd can reset VSLANG; Ninja must see the same include prefix as configuration.
+$env:VSLANG = '1033'
+$previousRules = Join-Path $nativeDir 'CMakeFiles/rules.ninja'
+$previousPrefix = if (Test-Path -LiteralPath $previousRules -PathType Leaf) {
+    Get-Content -LiteralPath $previousRules -Encoding utf8 | Where-Object { $_ -like 'msvc_deps_prefix = *' } | Select-Object -First 1
+} else { $null }
 $cache = Join-Path $nativeDir 'CMakeCache.txt'
 $newBuild = -not (Test-Path -LiteralPath $cache)
 if ($newBuild) {
@@ -42,12 +47,49 @@ if (-not $newBuild) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 $rules = Join-Path $nativeDir 'CMakeFiles/rules.ninja'
-if ($generatorLine -eq 'CMAKE_GENERATOR:INTERNAL=Ninja' -and -not (Test-Path -LiteralPath $rules -PathType Leaf)) {
-    Write-Host "Missing $rules after configuration. Regenerating the Ninja build files."
-    & $cmake -S $repoRoot -B $nativeDir
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    if (-not (Test-Path -LiteralPath $rules -PathType Leaf)) {
-        throw "Ninja rules are still missing after regeneration: $rules"
+if ($generatorLine -eq 'CMAKE_GENERATOR:INTERNAL=Ninja') {
+    function Get-MissingNinjaRules {
+        param([string]$BuildFile, [string]$RuleFile)
+        if (-not (Test-Path -LiteralPath $RuleFile -PathType Leaf)) { return @('<missing rules.ninja>') }
+        $defined = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        [void]$defined.Add('phony')
+        foreach ($line in [IO.File]::ReadLines($RuleFile)) {
+            if ($line -match '^rule\s+(\S+)') { [void]$defined.Add($Matches[1]) }
+        }
+        $missing = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($line in [IO.File]::ReadLines($BuildFile)) {
+            if ($line -match '^build .*?:\s+(\S+)' -and -not $defined.Contains($Matches[1])) {
+                [void]$missing.Add($Matches[1])
+            }
+        }
+        return @($missing | Sort-Object)
+    }
+    $buildFile = Join-Path $nativeDir 'build.ninja'
+    $missingRules = @(Get-MissingNinjaRules $buildFile $rules)
+    if ($missingRules.Count) {
+        Write-Host "Missing Ninja rules after configuration: $($missingRules -join ', '). Regenerating."
+        & $cmake -S $repoRoot -B $nativeDir
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $missingRules = @(Get-MissingNinjaRules $buildFile $rules)
+        if ($missingRules.Count) {
+            throw "Ninja rules are still missing after regeneration in ${nativeDir}: $($missingRules -join ', ')"
+        }
+    }
+    $currentPrefix = Get-Content -LiteralPath $rules -Encoding utf8 |
+        Where-Object { $_ -like 'msvc_deps_prefix = *' } | Select-Object -First 1
+    $depsFile = Join-Path $nativeDir '.ninja_deps'
+    if (Test-Path -LiteralPath $depsFile -PathType Leaf) {
+        $makeLine = $cacheLines | Where-Object { $_ -like 'CMAKE_MAKE_PROGRAM:FILEPATH=*' } | Select-Object -First 1
+        $ninja = if ($makeLine) { ($makeLine -split '=', 2)[1] } else { $null }
+        $emptyDependencies = $false
+        if ($ninja -and (Test-Path -LiteralPath $ninja -PathType Leaf)) {
+            $probe = & $ninja -C $nativeDir -t deps 'CMakeFiles/renderlab_project_module.dir/src/renderer/project_module.cpp.obj'
+            $emptyDependencies = ($probe | Select-String -Pattern '#deps 0,').Count -gt 0
+        }
+        if (($previousPrefix -and $currentPrefix -and $previousPrefix -ne $currentPrefix) -or $emptyDependencies) {
+            Write-Host 'Ninja include dependencies are stale; rebuilding affected native targets.'
+            Remove-Item -LiteralPath $depsFile -Force
+        }
     }
 }
 & $cmake --build $nativeDir --config $Configuration --target renderlab_editor_bridge --parallel 4

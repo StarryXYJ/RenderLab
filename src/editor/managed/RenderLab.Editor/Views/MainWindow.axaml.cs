@@ -29,9 +29,9 @@ public partial class MainWindow : Window
     private ProjectSourceWatcher? sourceWatcher;
     private string? watchedProject;
     private bool initialRecorded, projectReady;
-    private readonly SmokeTest? smoke;
-    private readonly ViewportBenchmark? benchmark;
-    private readonly WorkbenchSoak? soak;
+    private SmokeTest? smoke;
+    private ViewportBenchmark? benchmark;
+    private WorkbenchSoak? soak;
     private RenderSettingsView settings = null!;
     private ContentControl? viewportContainer;
     private string layoutPath = "";
@@ -106,11 +106,59 @@ public partial class MainWindow : Window
             sourceWatcher = null;
         };
         dragWatch = Dock.Avalonia.Controls.DockControl.IsDraggingDockProperty.Changed.AddClassHandler<Dock.Avalonia.Controls.DockControl>((control, args) => SetDragging(control.IsDraggingDock));
-        AttachProject(startup.Value.Project);
-        RefreshRecent();
-        if (options!.Smoke) { smoke = new SmokeTest(this, options); }
-        else if (options.BenchmarkSeconds > 0) { benchmark = new ViewportBenchmark(this, viewportService!, options); }
-        else if (options.SoakSeconds > 0) { soak = new WorkbenchSoak(this, viewportService!, options); }
+        var startupPlan = ProjectReloadPlan.ForOpen(startup.Value.Project);
+        if (startupPlan is null)
+        {
+            AttachProject(startup.Value.Project);
+            RefreshRecent();
+            StartDiagnostics();
+        }
+        else
+        {
+            options = startup.Value;
+            Opened += async (_, _) => await StartInitialProject(startupPlan, startup.Value.Project);
+        }
+    }
+
+    private void StartDiagnostics()
+    {
+        if (options!.Smoke && smoke is null) { smoke = new SmokeTest(this, options); }
+        else if (options.BenchmarkSeconds > 0 && benchmark is null) { benchmark = new ViewportBenchmark(this, viewportService!, options); }
+        else if (options.SoakSeconds > 0 && soak is null) { soak = new WorkbenchSoak(this, viewportService!, options); }
+    }
+
+    private async Task StartInitialProject(ProjectReloadPlan plan, string project)
+    {
+        if (closingWindow) { return; }
+        projectSwitch = new CancellationTokenSource();
+        var token = projectSwitch.Token;
+        FileMenu.IsEnabled = false;
+        SetProjectControlsEnabled(false);
+        ReloadStatus.Text = "Building project…";
+        try
+        {
+            await ProjectReload.BuildAndOpenAsync(plan, DetachProject,
+                cancellation => OpenProjectSession(project, null, cancellation, initial: true), token);
+            ReloadStatus.Text = "Project built";
+            RefreshRecent();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            logger?.LogError(error, "Cannot build or open startup project");
+            if (options is { Smoke: true } or { BenchmarkSeconds: > 0 } or { SoakSeconds: > 0 })
+            {
+                EditorDiagnostics.WriteError(options, error);
+            }
+            else if (!closingWindow) { await ShowProjectError("Cannot open project", error.Message); }
+            if (!closingWindow) { Close(); }
+        }
+        finally
+        {
+            firstFrame = null;
+            projectSwitch.Dispose(); projectSwitch = null;
+            if (!closingWindow) { FileMenu.IsEnabled = true; SetProjectControlsEnabled(projectSession is not null); }
+        }
     }
 
     private void AttachProject(string project, DeviceSelection? device = null, string? sceneId = null)
@@ -406,15 +454,47 @@ public partial class MainWindow : Window
             return;
         }
         if (options is not null && projectSession is not null && string.Equals(target, options.Project, StringComparison.OrdinalIgnoreCase)) { return; }
+        ProjectReloadPlan? buildPlan;
+        try { buildPlan = ProjectReloadPlan.ForOpen(target); }
+        catch (Exception error) { await ShowProjectError("Cannot open project", error.Message); return; }
         var previous = projectSession?.Options.Project;
         var previousScene = viewportService?.SceneId;
         var device = viewportService?.DeviceSwitch.Current;
+        var targetDetached = false;
+        async Task BuildTarget(ProjectReloadPlan plan, string path, CancellationToken cancellation)
+        {
+            ReloadStatus.Text = "Building project…";
+            try
+            {
+                await ProjectReload.BuildAndOpenAsync(plan,
+                    () => { targetDetached = true; DetachProject(); },
+                    token => OpenProjectSession(path, device, token), cancellation);
+                ReloadStatus.Text = "Project built";
+            }
+            catch (Exception error)
+            {
+                logger?.LogWarning(error, "Project build or open failed");
+                ReloadStatus.Text = "Project build or open failed — see Log";
+                throw;
+            }
+        }
         await SwitchSession(target, previous, "project", (path, cancellation) =>
-            OpenProjectSession(path, device, cancellation,
-                string.Equals(path, previous, StringComparison.OrdinalIgnoreCase) ? previousScene : null));
+        {
+            if (string.Equals(path, target, StringComparison.OrdinalIgnoreCase))
+            {
+                if (buildPlan is not null)
+                {
+                    return BuildTarget(buildPlan, path, cancellation);
+                }
+                targetDetached = true;
+                return OpenProjectSession(path, device, cancellation);
+            }
+            return targetDetached ? OpenProjectSession(path, device, cancellation, previousScene)
+                                  : Task.CompletedTask;
+        });
     }
 
-    private async Task OpenProjectSession(string path, DeviceSelection? device, CancellationToken token, string? sceneId = null)
+    private async Task OpenProjectSession(string path, DeviceSelection? device, CancellationToken token, string? sceneId = null, bool initial = false)
     {
         DetachProject();
         token.ThrowIfCancellationRequested();
@@ -422,6 +502,7 @@ public partial class MainWindow : Window
         try
         {
             AttachProject(path, device, sceneId);
+            if (initial) { StartDiagnostics(); }
             Docks.Show("Scene");
             await firstFrame.Task.WaitAsync(TimeSpan.FromSeconds(120), token);
         }
@@ -430,7 +511,7 @@ public partial class MainWindow : Window
         {
             var fallback = viewportService!.Scenes.StartScene;
             logger?.LogWarning(error, "Saved scene failed; reopening project start scene");
-            await OpenProjectSession(path, device, token, fallback);
+            await OpenProjectSession(path, device, token, fallback, initial);
         }
     }
 

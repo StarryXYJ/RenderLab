@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- VS 一键启动及项目构建 DONE（2026 年 12 月 1 日）：VS 统一脚本构建 Editor，修复 Debug/Release 恢复配置冲突、Ninja 缺失规则及空头文件依赖；项目通过清单独立声明打开时构建和 C++ 热更新，ReSTIR GI 在对应配置生成候选 DLL，首帧失败恢复，关闭时取消构建。Debug/Release 托管测试各 74/74，MSBuild 模拟 VS 两配置构建及切换通过；RTX 5060 Debug DX12/Vulkan 和 Release DX12 隔离 Editor 加载 ReSTIR GI，验证错误及关闭资源残留为零。共享头文件修改使宿主和项目重编，运行中 C++ 修改触发重载并正常关闭，关闭期间构建进程退出。隐藏窗口计时短测有两次未产生帧而超时，另多次通过，原因未定位；真实 VS F5 和 File/Open 人工交互未操作。ReSTIR HLSL 热更新及共享引擎 SDK 未实现。
+
 - VS Editor Release 构建修复 DONE（2026 年 12 月 1 日）。Ninja 配置成功后若缺少 `CMakeFiles/rules.ninja`，脚本使用原缓存再生成一次。已在隔离构建中验证恢复、增量编译和持续缺失时的诊断。VS 设计时跳过原生产物检查，常规 Release 构建通过，输出中的 65 个 Shader 和 3 个原生 DLL 哈希核对一致。DX12 Deferred 短测渲染 123 帧，验证错误和关闭后资源残留均为零。原始规则文件缺失的触发原因未能重现。
 
 - VS Editor 原生构建同步 DONE（2026 年 11 月 30 日）：VS 构建按 Debug/Release 选择原生目录，自动配置及增量构建 Bridge，拒绝不匹配的单配置构建树；设计时构建不触发原生编译。MSBuild Debug 全量与增量、Release 指定构建树、配置不匹配诊断和 Release 托管构建通过；RTX 5060 DX12 隔离 Editor 打开 ReSTIR GI 短测 validation errors=0、资源残留为零。首次配置使用既有依赖源码，未验证联网下载及真实 VS F5；项目模块仍需按项目和对应配置单独构建。使用见 [手册](../manual/build.md#avalonia-嵌入原型)。

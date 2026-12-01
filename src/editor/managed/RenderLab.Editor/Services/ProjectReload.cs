@@ -8,6 +8,7 @@ internal sealed record ReloadArtifact(string Candidate, string Module);
 internal sealed record ProjectReloadPlan(string Root, string Command, string[] Arguments, ReloadArtifact[] Artifacts)
 {
     internal string[] WatchDirectories { get; init; } = [];
+    internal bool BuildOnOpen { get; init; }
     internal static ProjectReloadPlan Load(string project)
     {
         var root = Path.GetDirectoryName(Path.GetFullPath(project))!;
@@ -40,7 +41,17 @@ internal sealed record ProjectReloadPlan(string Root, string Command, string[] A
             : [];
         if (watch.Length > 16 || watch.Distinct(StringComparer.OrdinalIgnoreCase).Count() != watch.Length)
         { throw new InvalidDataException("Reload watch directories must be unique and limited to 16."); }
-        return new(root, command, args, artifacts) { WatchDirectories = watch };
+        var buildOnOpen = reload.TryGetProperty("buildOnOpen", out var buildOnOpenJson) &&
+            buildOnOpenJson.GetBoolean();
+        return new(root, command, args, artifacts) { WatchDirectories = watch, BuildOnOpen = buildOnOpen };
+    }
+
+    internal static ProjectReloadPlan? ForOpen(string project)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(project));
+        if (!document.RootElement.TryGetProperty("reload", out var reload) ||
+            !reload.TryGetProperty("buildOnOpen", out var enabled) || !enabled.GetBoolean()) { return null; }
+        return Load(project);
     }
 
     internal static string ResolveInside(string root, string relative)
@@ -66,30 +77,107 @@ internal static class ProjectReload
         {
             WorkingDirectory = plan.Root,
             UseShellExecute = false,
-            CreateNoWindow = true,
+            CreateNoWindow = false,
+            WindowStyle = ProcessWindowStyle.Hidden,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
         foreach (var argument in plan.Arguments) { start.ArgumentList.Add(argument); }
         start.Environment["RENDERLAB_RELOAD_DIR"] = staging;
+#if DEBUG
+        start.Environment["RENDERLAB_RELOAD_CONFIGURATION"] = "Debug";
+#else
+        start.Environment["RENDERLAB_RELOAD_CONFIGURATION"] = "Release";
+#endif
+        var nativeBuildInfo = Path.Combine(AppContext.BaseDirectory, "renderlab-native-build.txt");
+        if (File.Exists(nativeBuildInfo))
+        {
+            var nativeBuildDirectory = File.ReadAllText(nativeBuildInfo).Trim();
+            if (!string.IsNullOrEmpty(nativeBuildDirectory))
+            { start.Environment["RENDERLAB_EDITOR_NATIVE_DIR"] = nativeBuildDirectory; }
+        }
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the project build.");
+        using var cancellationRegistration = token.Register(() =>
+        {
+            try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        });
         var stdout = CaptureAsync(process.StandardOutput);
         var stderr = CaptureAsync(process.StandardError);
         try { await process.WaitForExitAsync(token); }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            try { if (!process.HasExited) { process.Kill(entireProcessTree: true); } }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
             await process.WaitForExitAsync(CancellationToken.None);
             await Task.WhenAll(stdout, stderr);
             throw;
         }
         var output = (await stdout) + (await stderr);
+        token.ThrowIfCancellationRequested();
         if (process.ExitCode != 0)
         { throw new InvalidOperationException($"Project build failed (exit {process.ExitCode}).\n{output}"); }
         foreach (var artifact in plan.Artifacts)
         {
             var candidate = ProjectReloadPlan.ResolveInside(staging, artifact.Candidate);
             if (!File.Exists(candidate)) { throw new FileNotFoundException("Project build did not produce a declared candidate.", candidate); }
+        }
+    }
+
+    // Build before detaching the current project. Restore all prior modules if opening fails.
+    internal static async Task BuildAndOpenAsync(ProjectReloadPlan plan, Action close,
+        Func<CancellationToken, Task> open, CancellationToken token)
+    {
+        var staging = Directory.CreateTempSubdirectory("renderlab-project-open-").FullName;
+        var preserveStaging = false;
+        try
+        {
+            await BuildAsync(plan, staging, token);
+            token.ThrowIfCancellationRequested();
+            var backups = new List<(string Module, string? Backup)>();
+            foreach (var (artifact, index) in plan.Artifacts.Select((value, index) => (value, index)))
+            {
+                var backup = Path.Combine(staging, $"original-{index}.dll");
+                if (File.Exists(artifact.Module)) { File.Copy(artifact.Module, backup); }
+                backups.Add((artifact.Module, File.Exists(backup) ? backup : null));
+            }
+            close();
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var artifact in plan.Artifacts)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(artifact.Module)!);
+                    File.Copy(ProjectReloadPlan.ResolveInside(staging, artifact.Candidate), artifact.Module, true);
+                }
+                await open(token);
+                token.ThrowIfCancellationRequested();
+            }
+            catch (Exception error)
+            {
+                try
+                {
+                    close();
+                    foreach (var (module, backup) in backups)
+                    {
+                        if (backup is null) { File.Delete(module); }
+                        else { File.Copy(backup, module, true); }
+                    }
+                }
+                catch (Exception rollback)
+                {
+                    preserveStaging = true;
+                    throw new InvalidOperationException($"Project open failed and rollback failed; backups retained at {staging}.",
+                        new AggregateException(error, rollback));
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            if (!preserveStaging) { Directory.Delete(staging, true); }
         }
     }
 

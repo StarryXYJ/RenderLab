@@ -7,6 +7,12 @@ add_custom_target(restirgi_project
         "${CMAKE_CURRENT_SOURCE_DIR}/../Library/Modules/restirgi.dll"
     DEPENDS restirgi_project_render VERBATIM)
 
+# Reload candidates are written outside the active module path.
+add_custom_target(restirgi_project_reload
+    COMMAND ${CMAKE_COMMAND} "-DRELOAD_MODULE=$<TARGET_FILE:restirgi_project_render>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/build-reload.cmake"
+    DEPENDS restirgi_project_render VERBATIM)
+
 if(BUILD_TESTING)
     add_executable(restirgi_reservoir_tests reservoir_tests.cpp)
     target_link_libraries(restirgi_reservoir_tests PRIVATE renderlab_options renderlab_rendergraph
