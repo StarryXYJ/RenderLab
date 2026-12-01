@@ -13,7 +13,7 @@ public sealed class ProjectContext
 
 public sealed class ProjectSessionFactory(IServiceScopeFactory scopes, StartupOptions startup)
 {
-    internal ProjectSession Create(string project, DeviceSelection? device = null)
+    internal ProjectSession Create(string project, DeviceSelection? device = null, string? sceneId = null)
     {
         var scope = scopes.CreateScope();
         try
@@ -21,6 +21,7 @@ public sealed class ProjectSessionFactory(IServiceScopeFactory scopes, StartupOp
             scope.ServiceProvider.GetRequiredService<ProjectContext>().Options = startup.Value with
             {
                 Project = project,
+                SceneId = sceneId,
                 Backend = device?.Backend ?? startup.Value.Backend,
                 Validation = device?.Validation ?? startup.Value.Validation
             };
@@ -34,6 +35,8 @@ internal sealed class ProjectSession(IServiceScope scope) : IDisposable
 {
     internal EditorOptions Options => scope.ServiceProvider.GetRequiredService<ProjectContext>().Options;
     internal NativeViewportService Viewport => scope.ServiceProvider.GetRequiredService<NativeViewportService>();
+    internal ProjectSettingsSession Settings => scope.ServiceProvider.GetRequiredService<ProjectSettingsSession>();
+    internal ProjectSettingsViewModel SettingsViewModel => scope.ServiceProvider.GetRequiredService<ProjectSettingsViewModel>();
     internal MainWindowViewModel ViewModel => scope.ServiceProvider.GetRequiredService<MainWindowViewModel>();
     public void Dispose() => scope.Dispose();
 }

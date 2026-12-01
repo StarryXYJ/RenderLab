@@ -43,8 +43,8 @@ extern "C"
         uint64_t remaining_bytes, peak_bytes;
         uint32_t validation_errors, worker_failed;
     } rl_viewport_close_report;
-    /* Version 1, 112 bytes. Flags: reflections/history/denoise/temporal/shadows/readback =
-     * 1/2/4/8/16/32. */
+    /* Version 1, 112 bytes. Flags: reflections/history/denoise/temporal/shadows/readback/
+     * path HDR normalization/CPU detail = 1/2/4/8/16/32/64/128. */
     typedef struct rl_viewport_config
     {
         uint32_t size, version;
@@ -63,8 +63,19 @@ extern "C"
         uint32_t status, ready;
         rl_viewport_config requested, applied;
     } rl_viewport_config_state;
+    /* Project snapshot IDs are configuration request IDs; zero denotes project defaults. */
+    typedef struct rl_project_settings_state
+    {
+        uint64_t requested_id, applied_id, rejected_id;
+    } rl_project_settings_state;
     RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL
     rl_viewport_configure_v2(rl_viewport_handle session, const rl_viewport_config* config);
+    /* Atomically submit the regular configuration and a bounded UTF-8 project value snapshot. */
+    RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL
+    rl_viewport_configure_project_v1(rl_viewport_handle session, const rl_viewport_config* config,
+                                     const char* json, uint32_t length);
+    RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL rl_viewport_get_project_settings_state(
+        rl_viewport_handle session, rl_project_settings_state* state);
     RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL rl_viewport_get_config(
         rl_viewport_handle session, rl_viewport_config_state* state, rl_viewport_config* defaults);
     /* UTF-8 immutable capabilities / latest config rejection text. kind: 0 capabilities, 1 error.
@@ -76,6 +87,12 @@ extern "C"
     rl_viewport_step(rl_viewport_handle session);
 
     RENDERLAB_EDITOR_API uint32_t RENDERLAB_EDITOR_CALL rl_editor_abi_version(void);
+    /* Lists the project's indexed scene IDs and relative paths as UTF-8 JSON. */
+    RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL rl_project_scenes(const char* project_utf8,
+                                                                           const char* shaders_utf8,
+                                                                           char* output,
+                                                                           uint32_t capacity,
+                                                                           uint32_t* required);
     /* Request a metadata snapshot. Acquire pins CPU values; Copy never consumes; Release unpins. */
     RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL
     rl_viewport_request_snapshot(rl_viewport_handle session);
@@ -108,11 +125,17 @@ extern "C"
                        uint32_t target_fps, uint32_t continuous, const char* project_utf8,
                        const char* shaders_utf8, const char* log_utf8, rl_viewport_handle* session,
                        void** child_hwnd);
+    /* scene_id is an optional 32-character project asset ID; null selects startScene. */
+    RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL
+    rl_viewport_create_v2(void* parent_hwnd, uint32_t backend, uint32_t validation,
+                          uint32_t profiling, uint32_t target_fps, uint32_t continuous,
+                          const char* project_utf8, const char* shaders_utf8, const char* log_utf8,
+                          const char* scene_id, rl_viewport_handle* session, void** child_hwnd);
     /* All session calls run on its creating thread. No message loop is pumped by the bridge. */
     RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL
     rl_viewport_update(rl_viewport_handle session, uint32_t paused);
-    /* pipeline: 1 Forward, 2 Deferred, 3 RayTracing, 4 PathTracing. Failed selection retains the
-     * prior pipeline.
+    /* Pipeline values 1..4 are built-ins; subsequent values identify entries in the immutable
+     * session capabilities. Persist their stable IDs, not these session-local values.
      */
     RENDERLAB_EDITOR_API rl_status RENDERLAB_EDITOR_CALL rl_viewport_configure(
         rl_viewport_handle session, uint32_t pipeline, float exposure, uint32_t reset_camera);

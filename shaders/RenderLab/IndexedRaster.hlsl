@@ -66,6 +66,27 @@ Varyings VSMain(Attributes input, DrawParameters draw)
     output.material = object.indices.y;
     return output;
 }
+
+Varyings VSShadow(Attributes input, DrawParameters draw)
+{
+    IndexedInstance object = Objects[VisibleInstances[GetInstanceIndex(draw)]];
+    Varyings output = (Varyings)0;
+    output.positionCS = mul(SceneShadow.MainLightShadowMatrix,
+        float4(TransformObjectToWorld(input.positionOS, object.world), 1));
+    output.uv = input.uv;
+    output.material = object.indices.y;
+    return output;
+}
+float4 PSShadow(Varyings input) : SV_Target
+{
+    IndexedMaterial material = Materials[input.material];
+    if (material.flags.z != 0)
+        ApplyAlphaCutoff(material.baseColor.a *
+            MaterialTextures[NonUniformResourceIndex(material.maps.x)].Sample(MaterialSampler, input.uv).a,
+            material.factors.w);
+    return float4(input.positionCS.zzz, 1);
+}
+
 MaterialSurface Surface(Varyings input, bool frontFace)
 {
     IndexedMaterial material = Materials[input.material];

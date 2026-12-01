@@ -5,7 +5,8 @@
 
 ## 图与所有权
 
-`PipelineType::PathTracing` 注册独立的 `PathTracingFeature`：场景准备复用现有静态 Mesh
+`PipelineType::PathTracing` 组合 `PathTraceFeature`、`PathAccumulateFeature` 和
+`PathDisplayFeature`；`PathTracingFeature` 保留为三阶段兼容包装。场景准备复用现有静态 Mesh
 BLAS、场景 TLAS 和索引材质表；`PathTracing.Trace` 输出每帧一批 HDR 总量、主射线
 直接贡献和间接漫反射贡献。三者各自写入跨帧 HDR 历史，间接镜面均值由总均值减去
 直接和漫反射均值得到。历史共享样本数、失效条件、双缓冲索引和完成点；滤波开关不
@@ -54,6 +55,14 @@ BLAS、场景 TLAS 和索引材质表；`PathTracing.Trace` 输出每帧一批 H
 目前没有逐物体运动矢量、准确的镜面虚拟重投影或多尺度 SVGF。
 特别是曲面反射、移动物体和遮挡边缘仍可能闪烁或出现拖影，高光也可能被邻域约束压低。
 当前球体场景上的实测和边界见 [降噪验证](performance/m8-path-denoise.md)。
+
+## 可选逐样本 HDR 压缩实验
+
+编辑器 Render Settings → Ray tracing 的 **Path HDR filter** 默认关闭；仅在 Path Tracing 且 Spatial denoise 开启时生效。关闭时使用原路径采样和滤波 Shader。命令行使用 `--path-hdr-normalize on` / `off`，`--denoise off` 时不生效。
+
+实验采样变体在每条完整路径求和之前，以 `1 / (1 + Y(C))` 缩放总贡献 C 以及同一路径的直接和间接漫反射分量，然后逐样本累积。空间滤波开始时以累积总量的亮度计算共同的还原比例，再恢复各分量；后续应用原有压缩域空间滤波。压缩域累积不是线性 HDR 原始累积，因此切换实验或其实际生效状态会重置累积和时域历史；实验期间分量诊断读回的是压缩域值。关闭后重新按原链路采样。
+
+这种非线性估计有偏，可能压低真实高光或改变颜色，并不解决积分器的无偏收敛。接近压缩上界时还原由 `1e-6` 保护限制。固定 Gallery 场景的白点得到抑制，但高样本全图误差明显增大；有限验证和数据见 [逐样本实验](performance/m8-path-tracing.md#逐样本-hdr-压缩实验2026-年-11-月-12-日)，不能认为白点或收敛已解决。
 
 ## 积分与材质
 

@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using RenderLab.Editor.Services;
+using RenderLab.Editor.Interop;
 
 namespace RenderLab.Editor.Controls;
 
@@ -10,6 +11,7 @@ internal sealed class RenderViewportHost : NativeControlHost
 {
     private readonly NativeViewportService viewport;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private bool dockDragging;
     internal ulong Session { get; private set; }
     internal nint Child { get; private set; }
     internal event Action? NativeCreated;
@@ -45,12 +47,22 @@ internal sealed class RenderViewportHost : NativeControlHost
         }
         try
         {
-            viewport.Poll(!IsVisible);
+            viewport.Poll(!IsEffectivelyVisible || dockDragging);
         }
         catch (Exception error)
         {
             timer.Stop();
             viewport.ReportFailure(error);
+        }
+    }
+
+    internal void SetDockDragging(bool dragging)
+    {
+        if (dockDragging == dragging) { return; }
+        dockDragging = dragging;
+        if (Child != 0 && (dragging || IsEffectivelyVisible))
+        {
+            NativeMethods.ShowWindow(Child, dragging ? 0 : 8);
         }
     }
 

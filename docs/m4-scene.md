@@ -13,11 +13,15 @@
 | scene/scene | 可编辑文档、保存加载、层级变换、主光源与值快照 |
 | renderer/scene_renderer | GPU 投影、Material 适配、帧全局数据与现有 Forward 组合 |
 
-启动命令见 [构建与运行](../manual/build.md#m4-项目场景)。sample/m4 的 Cube/Sphere、棋盘纹理与场景均为原创，Copper Shader 演示项目引用引擎 HLSL；原 Custom Graph Demo 保留。
+启动命令见 [构建与运行](../manual/build.md#m4-项目场景)。sample/Scenes 的 Cube/Sphere、棋盘纹理与场景均为原创，Copper Shader 演示项目引用引擎 HLSL；原 Custom Graph Demo 保留。
 
 ## 项目与稳定身份
 
 RenderLab.rlproject 包含 version=1、项目 id、assets/library 相对目录与 startScene UUID。宿主以 exe 附近 shaders 为引擎挂载根，项目不保存开发机绝对路径。
+
+Player 和 Sandbox 的 `--scene` 可指定场景 UUID 或相对 Assets 的 `.scene` 路径；省略时使用
+`startScene`。路径必须留在 Assets 内且指向已索引的场景。基准报告记录所选值，避免将同一
+项目中的不同场景混作对照；`--scene-test` 使用测试夹具的启动场景，不与 `--scene` 同用。
 
 UUID 使用 32 位小写十六进制；filename.meta 保存 id、dependencies、subresources。Database 扫描 Assets，缺失元数据时生成身份，重复 UUID/非法子资源身份报错。Library 不能与 Assets 重叠或取项目根；路径解析拒绝绝对路径和逃逸，包括根外符号链接。
 

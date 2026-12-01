@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "56df718b09f044ecb9ee50d411c16592",
+  "assets": "Assets",
+  "library": "Library",
+  "startScene": "7769f044b94a4f26b81cec8994bef5ad",
+  "rendering": {
+    "version": 1,
+    "modules": [
+      "Library/Modules/experiment.dll"
+    ],
+    "pipelines": "Library/experiment-pipelines.json",
+    "defaultPipeline": "example.managed-blue"
+  },
+  "reload": {
+    "version": 1,
+    "watch": ["ExperimentSource"],
+    "command": "powershell.exe",
+    "arguments": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ExperimentSource/build-reload.ps1"],
+    "artifacts": [
+      { "candidate": "experiment.dll", "module": "Library/Modules/experiment.dll" }
+    ]
+  },
+  "settings": {
+    "version": 1,
+    "assembly": "Library/Managed/ExperimentSettings.dll",
+    "entry": "Experiment.SettingsDefinition",
+    "defaults": "ProjectSettings/experiment.json"
+  }
+}

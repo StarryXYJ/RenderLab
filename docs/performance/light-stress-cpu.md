@@ -67,3 +67,28 @@ RTX 5060 Vulkan Release、960×540、CPU profiling on、30 帧预热/200 帧测�
 ## 合并后验收（2026 年 11 月 12 日）
 
 整合 `cd2d48a` 的 Release 原生目标构建通过，Graph 契约及 DX12/Vulkan RHI、描述符数组、材质、面灯光栅、路径和反射回归 13/13。主工作区托管 Debug/原生 Release Editor 已重建，桥接 DLL 与原生 Release 输出的 SHA-256 一致。RTX 5060、Vulkan Forward、八点灯、validation on、profiling on、target-fps 0，预热 2 秒/测量 5 秒，215 个样本、无丢样，Native P95 25.04 ms、Render P95 23.96 ms；正常退出、validation errors、资源残留和 worker_failed 为零。日志 `D:/Personal/RenderLab/out/vulkan-merged-editor/`。该有限窗口短测不覆盖真实交互、其他设备及长期运行；其他并行工作未纳入本次验收。
+
+## Gallery 与 ReSTIR 上传（2026 年 12 月 1 日）
+
+RTX 5060、DX12 Release、Gallery、960×540、固定相机，validation off、CPU profiling on，预热 30 帧、测量 120 帧。Deferred + GI 将参数与视图历史数据合并进一次上传；四次按新、旧、旧、新顺序运行，旧/新 `rhiBufferCreateMs` 均值为 0.462/0.444 → 0.322/0.303 ms，CPU Render 为 1.527/1.532 → 1.408/1.314 ms，每帧 Buffer 创建从 3 降到 2 次。GPU Pass 均值为 0.494–0.504 ms。对照只改变项目模块，日志与报告在 `out/cpu-opt-gallery/paired-*`。串行等待、探针开销和单设备短测不能换算为 Editor 窗口 FPS；没有测相机运动或其他设备。
+
+同条件单次补充观察，Forward / Deferred / Deferred + GI 的 RHI BindingGroup 创建分别为 53 / 54 / 55 次每帧；Buffer 创建分别为 0 / 1 / 2 次每帧。计数不能直接证明它们是最主要瓶颈，也不能将不同管线的总耗时差直接归因于这些操作。材质调用的进一步分解、跨帧缓存失效规则和关闭探针的窗口实测仍需另行验证。
+
+## Gallery 方向光阴影合批（2026 年 12 月 1 日）
+
+RTX 5060 Release、Gallery、960×540、Indexed Direct、固定视角、validation off、CPU 细分关闭，预热 48 帧/测量 180 帧，按新、旧、旧、新顺序运行。Deferred 的 MainLight.Shadow 从 26 次绘制/26 批降为 3 次/1 批，实例仍为 26；两后端 Deferred 与 Deferred + GI 的前后截图逐字节一致。GPU 索引场景、面灯及项目渲染双后端 6/6，包含遮罩材质、镜像和视锥裁剪回归。
+
+| 后端 / 管线 | 旧 CPU Render 均值 ms | 新 CPU Render 均值 ms |
+| --- | --- | --- |
+| DX12 Deferred | 0.953 / 0.914 | 0.636 / 0.627 |
+| DX12 Deferred + GI | 1.208 / 1.303 | 0.927 / 0.935 |
+| Vulkan Deferred | 0.739 / 0.740 | 0.550 / 0.559 |
+| Vulkan Deferred + GI | 0.854 / 0.847 | 0.666 / 0.596 |
+
+CPU Render 含提交但不含后续等待；GPU timing 开启，串行等待、固定场景和单设备短测不能换算为窗口 FPS。数据在 `out/cpu-analysis/shadow-*`。Indexed Direct 的 Lit/Unlit 方向阴影参与合批；面灯、其他提交方式、非内置材质和候选超容量仍走原路径。其他 GPU、长期交互及复杂动态场景未验证。
+
+### 材质与绑定候选排查
+
+同一 Gallery、DX12、Indexed Direct、Deferred，使用临时高频 owner-thread 探针统计进程约 305 帧（含预热、截图及初始化）。两次分别调用 Validate 1220 次和 Prepare 1830 次；常量处理区间累计 76.1/69.1 ms，包含块选择、打包、查找和缓冲绑定，并非单独 Pack 时间。探针额外读取时钟，初始化也在统计内，不代表稳态每帧分布。代码候选在每个不可变 ValidatedMaterial 中按块缓存打包字节；关闭 CPU 细分的 DX12 交错短测，Direct 旧 CPU Render 1.158/1.200、新 1.229/1.115 ms，Indexed Direct 旧 0.663/0.710、新 0.709/0.671 ms，没有稳定收益，候选已撤回。探针日志在 `out/cpu-analysis-material-*`，对照报告在 `out/cpu-analysis/material-cache-*`；没有把测量扩展到其他设备。
+
+阴影合批后该场景 Deferred / Deferred + GI 的 BindingGroup 创建由 29 / 30 降为 4 / 5 次每帧（DX12/Vulkan 探针短测）。每组含当帧资源及偏移，通用跨帧描述符复用需要额外的失效与在途寿命机制；当前没有证据证明其收益能覆盖复杂度，本轮未实现。

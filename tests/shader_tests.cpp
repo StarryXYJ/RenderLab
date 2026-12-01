@@ -2,6 +2,7 @@
 #include "material/render_state.hpp"
 #include "shader/compiler.hpp"
 #include "shader/reload.hpp"
+#include "shader/watch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -55,6 +56,83 @@ shader::BuildResult Await(shader::ReloadCompiler& worker)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     throw std::runtime_error("Background compilation timed out");
+}
+shader::HlslBuildResult Await(shader::HlslReloadCompiler& worker)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        if (auto result = worker.Poll())
+            return std::move(*result);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::runtime_error("Background HLSL compilation timed out");
+}
+shader::HlslBuildResult Await(shader::HlslFileWatcher& watcher)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (std::chrono::steady_clock::now() < deadline)
+    {
+        if (auto result = watcher.Poll())
+            return std::move(*result);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::runtime_error("HLSL watcher timed out");
+}
+void HlslReloadContracts(const std::filesystem::path& root)
+{
+    const auto source = root / "reload_compute.hlsl";
+    const auto include = root / "reload_shared.hlsli";
+    Write(source, R"(#include "reload_shared.hlsli"
+RWStructuredBuffer<float> Output : register(u0);
+[numthreads(1, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { Output[id.x] = Value(); }
+)");
+    Write(include, "float Value() { return 0.25; }\n");
+    shader::HlslReloadCompiler worker;
+    shader::ProgramRequest request;
+    request.entry = {rhi::ShaderStage::Compute, source, "CSMain"};
+    for (auto target : {shader::Target::Dxil, shader::Target::Spirv})
+    {
+        request.target = target;
+        uint64_t latest = 0;
+        for (int i = 0; i < 8; ++i)
+            latest = worker.Request(request);
+        auto built = Await(worker);
+        Require(bool(built) && built.generation == latest && built.dependencies.size() == 2 &&
+                    built.InputsCurrent(),
+                "HLSL build must contain the latest dependency snapshot");
+        Write(include, "float Value() { return 0.75; }\n");
+        Require(!built.InputsCurrent(), "Changed include must invalidate the HLSL result");
+        worker.Request(request);
+        auto changed = Await(worker);
+        Require(bool(changed) && changed.code != built.code,
+                "Changed include must produce a different HLSL program");
+        Write(include, "invalid hlsl\n");
+        worker.Request(request);
+        const auto failed = Await(worker);
+        Require(!failed && !failed.diagnostics.empty(), "Invalid HLSL must report a diagnostic");
+        Write(include, "float Value() { return 0.25; }\n");
+        worker.Request(request);
+        Require(bool(Await(worker)), "HLSL compilation must recover after a failed edit");
+    }
+    request.target = shader::Target::Dxil;
+    shader::HlslFileWatcher watcher(request);
+    const auto first = Await(watcher);
+    Require(bool(first), first.diagnostics);
+    Write(include, "float Value() { return 0.5; }\n");
+    const auto changed = Await(watcher);
+    Require(bool(changed) && changed.code != first.code,
+            "Watcher must rebuild when an included file changes");
+    Write(source, R"(#include "reload_missing.hlsli"
+RWStructuredBuffer<float> Output : register(u0);
+[numthreads(1, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { Output[id.x] = Value(); }
+)");
+    const auto missing = Await(watcher);
+    Require(!missing && !missing.diagnostics.empty(), "Missing include must report a failure");
+    Write(root / "reload_missing.hlsli", "float Value() { return 0.875; }\n");
+    const auto recovered = Await(watcher);
+    Require(bool(recovered) && recovered.InputsCurrent(),
+            "Watcher must recover when a previously missing include is created");
 }
 void FeatureContracts(const std::filesystem::path& root)
 {
@@ -466,6 +544,7 @@ int wmain(int argc, wchar_t** argv)
         Write(hlsl, hlslOriginal);
         worker.Request(source, options);
         Require(bool(Await(worker)), "Background failure recovery");
+        HlslReloadContracts(root);
         FeatureContracts(root);
         StateContracts(root);
         std::cout << "M2 CPU acceptance passed: declarations, metadata, packing, dual reflection, "

@@ -13,6 +13,11 @@
 #include "renderer/forward.hpp"
 #include "renderer/ltc_table.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_history.hpp"
+#include "renderer/project_module.hpp"
+#include "renderer/project_requirements.hpp"
+#include "renderer/project_settings.hpp"
+#include "renderer/project_shader_frame.hpp"
 #include "renderer/shadow.hpp"
 #include "rendergraph/graph.hpp"
 #include "rendergraph/pool.hpp"
@@ -40,6 +45,23 @@ namespace renderlab::renderer
 {
 namespace
 {
+PipelineType ProjectBase(uint32_t base)
+{
+    switch (base)
+    {
+    case RENDERLAB_PROJECT_EMPTY:
+    case RENDERLAB_PROJECT_FORWARD:
+        return PipelineType::Forward;
+    case RENDERLAB_PROJECT_DEFERRED:
+        return PipelineType::Deferred;
+    case RENDERLAB_PROJECT_RAYTRACING:
+        return PipelineType::RayTracing;
+    case RENDERLAB_PROJECT_PATHTRACING:
+        return PipelineType::PathTracing;
+    default:
+        throw std::invalid_argument("Unknown project pipeline base");
+    }
+}
 int IndexedTextureSlot(shader::MaterialSemantic semantic)
 {
     using S = shader::MaterialSemantic;
@@ -66,6 +88,12 @@ std::array<float, 4> Vector(math::Vec3 value, float w = 0)
 } // namespace
 struct SceneRenderer::Impl
 {
+    std::shared_ptr<const ProjectModules> projectModules;
+    ProjectPipelineState projectState;
+    ProjectShaderRegistry projectShaders;
+    std::shared_ptr<const ProjectSettings> defaultProjectSettings;
+    ProjectHistoryStore projectHistory;
+    uint32_t submissionIndex = 0;
     rhi::Runtime& runtime;
     shader::Target shaderTarget;
     project::Project project;
@@ -112,9 +140,11 @@ struct SceneRenderer::Impl
     AccelerationScene accelerationScene;
     std::unique_ptr<IndexedScene> indexedScene;
     std::shared_ptr<rhi::Pipeline> rayQueryShadow;
-    std::shared_ptr<rhi::ShaderTable> reflectionTable, reflectionTableWithoutGuide, pathTable;
+    std::shared_ptr<rhi::ShaderTable> reflectionTable, reflectionTableWithoutGuide, pathTable,
+        pathTableNormalized;
     std::shared_ptr<rhi::Pipeline> pathDenoise, pathDenoiseComponents, pathHistory, pathStatistics,
         pathTemporal, pathIdentity;
+    std::shared_ptr<rhi::Pipeline> pathDenoiseNormalized, pathDenoiseComponentsNormalized;
     std::shared_ptr<rhi::Pipeline> reflectionHistory, reflectionStatistics, reflectionCombine,
         reflectionDenoise, reflectionTemporal;
     std::shared_ptr<rhi::Buffer> emptyReflectionStatistics;
@@ -206,7 +236,7 @@ struct SceneRenderer::Impl
         math::Vec3 cameraPosition{};
         uint32_t index = 0, frames = 0;
         uint64_t completion = 0;
-        bool active = false;
+        bool active = false, pathHdrNormalize = false;
     } temporalHistory;
     RenderPipeline forwardPipeline =
         CreatePipeline(PipelineType::Forward)
@@ -227,14 +257,51 @@ struct SceneRenderer::Impl
     math::Mat4 shadowMatrix = math::Mat4::Identity();
     scene::Extractor extractor;
     scene::Snapshot snapshot;
+    static std::filesystem::path ScenePath(const assets::Database& database, const std::string& id)
+    {
+        const auto& entry = project::ValidId(id)
+                                ? database.Get(id)
+                                : database.AtPath(database.GetProject().ResolveAssetPath(id));
+        if (entry.path.extension() != ".scene")
+            throw std::invalid_argument("Selected asset is not a scene");
+        return entry.path;
+    }
     Impl(rhi::Runtime& r, shader::Target target, const std::filesystem::path& manifest,
-         const std::filesystem::path& engine)
-        : runtime(r), shaderTarget(target), project(project::Project::Open(manifest, engine)),
-          database(project), document(scene::Scene::Load(database.Get(project.startScene).path)),
+         const std::filesystem::path& engine, std::string_view sceneId,
+         std::shared_ptr<const ProjectModules> modules)
+        : projectModules(std::move(modules)), runtime(r), shaderTarget(target),
+          project(project::Project::Open(manifest, engine)), database(project),
+          document(scene::Scene::Load(
+              ScenePath(database, sceneId.empty() ? project.startScene : std::string(sceneId)))),
           materials(r, target),
           // The host owns the native limit. Leave room for assets, AS, histories and uploads.
           pool(r, 64, r.GetMemoryStats().budget * 3 / 4), uploadPool(r), accelerationScene(r, pool)
     {
+        if (project.settingsDefaults)
+        {
+            if (std::filesystem::file_size(*project.settingsDefaults) > 65536)
+                throw std::invalid_argument("Project settings exceed budget");
+            const auto bytes = assets::detail::Read(*project.settingsDefaults);
+            defaultProjectSettings =
+                JsonProjectSettingsSource(
+                    std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()))
+                    .Load();
+        }
+        if (project.rendering)
+        {
+            if (!projectModules &&
+                (!project.rendering->modules.empty() || project.rendering->pipelines))
+                projectModules = std::make_shared<ProjectModules>(project.rendering->modules,
+                                                                  project.rendering->pipelines);
+            const auto& id = project.rendering->defaultPipeline;
+            if (id != "renderlab.forward" && id != "renderlab.deferred" &&
+                id != "renderlab.raytracing" && id != "renderlab.pathtracing")
+            {
+                if (!projectModules)
+                    throw std::invalid_argument("Unknown project default pipeline: " + id);
+                (void)projectModules->Pipeline(id);
+            }
+        }
         for (const auto& file : std::filesystem::recursive_directory_iterator(project.engine))
         {
             if (!file.is_regular_file() || file.path().extension() != ".shader")
@@ -493,9 +560,9 @@ struct SceneRenderer::Impl
             runtime.CreateShader(rhi::ShaderStage::Compute, compiler.Compile(request), "CSMain");
         rayQueryShadow = runtime.CreatePipeline(std::move(description));
     }
-    void EnsurePathProgram()
+    void EnsurePathProgram(bool normalized = false)
     {
-        if (pathTable)
+        if (normalized ? pathTableNormalized != nullptr : pathTable != nullptr)
             return;
         shader::DxcCompiler compiler;
         const auto module = [&](rhi::ShaderStage stage, const char* entry)
@@ -503,6 +570,8 @@ struct SceneRenderer::Impl
             shader::ProgramRequest request;
             request.entry = {stage, project.engine / "RenderLab" / "PathTrace.hlsl", entry};
             request.target = shaderTarget;
+            if (normalized)
+                request.defines["PATH_SAMPLE_NORMALIZE"] = "1";
             if (shaderTarget == shader::Target::Spirv)
                 request.defines["SPIRV"] = "1";
             return runtime.CreateShader(stage, compiler.Compile(request), entry);
@@ -582,7 +651,10 @@ struct SceneRenderer::Impl
             runtime.CreateShader(rhi::ShaderStage::Compute, compiler.Compile(request), "Temporal");
         auto temporal = runtime.CreatePipeline(desc);
         pathTemporal = std::move(temporal);
-        pathTable = std::move(table);
+        if (normalized)
+            pathTableNormalized = std::move(table);
+        else
+            pathTable = std::move(table);
         pathDenoise = std::move(filter);
         pathHistory = std::move(history);
         pathStatistics = std::move(statistics);
@@ -613,6 +685,37 @@ struct SceneRenderer::Impl
         desc.compute =
             runtime.CreateShader(rhi::ShaderStage::Compute, compiler.Compile(request), "Denoise");
         pathDenoiseComponents = runtime.CreatePipeline(desc);
+    }
+    void EnsurePathNormalizedProgram(bool components)
+    {
+        auto& pipeline = components ? pathDenoiseComponentsNormalized : pathDenoiseNormalized;
+        if (pipeline)
+            return;
+        shader::DxcCompiler compiler;
+        shader::ProgramRequest request;
+        request.entry = {rhi::ShaderStage::Compute,
+                         project.engine / "RenderLab" / "PathDenoise.hlsl", "Denoise"};
+        request.target = shaderTarget;
+        if (shaderTarget == shader::Target::Spirv)
+            request.defines["SPIRV"] = "1";
+        request.defines["PATH_HDR_NORMALIZE"] = "1";
+        if (components)
+            request.defines["PATH_COMPONENT_OUTPUTS"] = "1";
+        std::vector<rhi::BindingDesc> layout{
+            {0, rhi::BindingKind::SampledTexture}, {1, rhi::BindingKind::SampledTexture},
+            {2, rhi::BindingKind::StorageTexture}, {3, rhi::BindingKind::ConstantBuffer},
+            {4, rhi::BindingKind::SampledTexture}, {5, rhi::BindingKind::ReadOnlyBuffer},
+            {6, rhi::BindingKind::SampledTexture}, {7, rhi::BindingKind::SampledTexture}};
+        if (components)
+        {
+            layout.push_back({8, rhi::BindingKind::StorageTexture});
+            layout.push_back({9, rhi::BindingKind::StorageTexture});
+        }
+        rhi::PipelineDesc desc;
+        desc.layout = runtime.CreateLayout(std::move(layout));
+        desc.compute =
+            runtime.CreateShader(rhi::ShaderStage::Compute, compiler.Compile(request), "Denoise");
+        pipeline = runtime.CreatePipeline(desc);
     }
     void EnsurePathIdentityProgram()
     {
@@ -1118,11 +1221,57 @@ struct SceneRenderer::Impl
 };
 SceneRenderer::SceneRenderer(rhi::Runtime& runtime, shader::Target target,
                              const std::filesystem::path& project,
-                             const std::filesystem::path& engine)
-    : impl_(std::make_unique<Impl>(runtime, target, project, engine))
+                             const std::filesystem::path& engine, std::string_view sceneId,
+                             std::shared_ptr<const ProjectModules> modules)
+    : impl_(std::make_unique<Impl>(runtime, target, project, engine, sceneId, std::move(modules)))
 {
 }
 SceneRenderer::~SceneRenderer() = default;
+std::vector<std::string> SceneRenderer::ProjectPipelines() const
+{
+    std::vector<std::string> ids;
+    if (impl_->projectModules)
+        for (const auto& [id, pipeline] : impl_->projectModules->Pipelines())
+        {
+            (void)pipeline;
+            ids.push_back(id);
+        }
+    return ids;
+}
+std::string_view SceneRenderer::ProjectDefaultPipeline() const
+{
+    if (impl_->project.rendering)
+        return impl_->project.rendering->defaultPipeline;
+    return {};
+}
+bool SceneRenderer::ProjectPipelineContinuous(std::string_view id) const
+{
+    return !id.empty() && impl_->projectModules &&
+           (impl_->projectModules->Pipeline(std::string(id)).requirements &
+            RENDERLAB_PROJECT_CONTINUOUS) != 0;
+}
+void SceneRenderer::SelectPipeline(std::string_view id, SceneRenderOptions& options) const
+{
+    PipelineType base;
+    std::string projectId;
+    if (id == "renderlab.forward")
+        base = PipelineType::Forward;
+    else if (id == "renderlab.deferred")
+        base = PipelineType::Deferred;
+    else if (id == "renderlab.raytracing")
+        base = PipelineType::RayTracing;
+    else if (id == "renderlab.pathtracing")
+        base = PipelineType::PathTracing;
+    else
+    {
+        if (!impl_->projectModules)
+            throw std::invalid_argument("Unknown project pipeline: " + std::string(id));
+        base = ProjectBase(impl_->projectModules->Pipeline(std::string(id)).base);
+        projectId = id;
+    }
+    options.pipeline = base;
+    options.projectPipeline = std::move(projectId);
+}
 scene::Scene& SceneRenderer::Document()
 {
     return impl_->document;
@@ -1178,11 +1327,28 @@ const scene::Snapshot& SceneRenderer::LastSnapshot() const
 }
 void SceneRenderer::ValidateOptions(const SceneRenderOptions& options)
 {
+    bool projectPathInputs = false;
+    if (!options.projectPipeline.empty())
+    {
+        if (!impl_->projectModules)
+            throw std::invalid_argument("Project pipeline requires its modules");
+        const auto& projectPipeline = impl_->projectModules->Pipeline(options.projectPipeline);
+        projectPathInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) != 0;
+        ValidateProjectRequirements(
+            projectPipeline.requirements, impl_->runtime.SupportsAccelerationStructures(),
+            impl_->runtime.SupportsRayQuery(), impl_->runtime.SupportsRayTracingPipeline());
+        if (options.pipeline != ProjectBase(projectPipeline.base))
+            throw std::invalid_argument("Project pipeline base does not match the host mode");
+        if (projectPipeline.base == RENDERLAB_PROJECT_EMPTY && options.view != SceneView::Final &&
+            options.view != SceneView::Hdr)
+            throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
+    }
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)
         throw std::invalid_argument("Shadow diagnostics require the ray tracing pipeline");
     ValidatePipeline(options.pipeline);
     auto& self = *impl_;
-    if (options.pipeline == PipelineType::PathTracing &&
+    if ((options.pipeline == PipelineType::PathTracing || projectPathInputs) &&
         (options.submission != GeometrySubmission::Direct || options.reflectionDiagnostics ||
          (options.view != SceneView::Final && options.view != SceneView::Hdr)))
         throw std::invalid_argument(
@@ -1263,19 +1429,69 @@ RaySceneStatistics SceneRenderer::RayStatistics() const
         result.historyBytes += history.Bytes();
     return result;
 }
+bool SceneRenderer::PollProjectShaders(std::string_view pipeline)
+{
+    return impl_->projectShaders.Poll(pipeline);
+}
+std::vector<std::string> SceneRenderer::TakeProjectShaderDiagnostics()
+{
+    return impl_->projectShaders.TakeDiagnostics();
+}
 SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::State initial,
                                     rhi::Swapchain* swapchain, bool readback,
                                     const std::filesystem::path& dump, SceneRenderOptions options)
 {
+    const auto before = impl_->runtime.LastSubmitted();
+    ProjectShaderFrame frame(impl_->projectShaders, options.projectPipeline);
+    try
+    {
+        return RenderAttempt(target, initial, swapchain, readback, dump, options, frame);
+    }
+    catch (const ProjectPipelineError& failure)
+    {
+        if (!frame.HasCandidates() || impl_->runtime.Poisoned() ||
+            impl_->runtime.LastSubmitted() != before)
+            throw;
+        frame.Reject(failure.what());
+        ProjectShaderFrame fallback(impl_->projectShaders, options.projectPipeline);
+        return RenderAttempt(target, initial, swapchain, readback, dump, options, fallback);
+    }
+}
+SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target, rhi::State initial,
+                                           rhi::Swapchain* swapchain, bool readback,
+                                           const std::filesystem::path& dump,
+                                           SceneRenderOptions options,
+                                           ProjectShaderFrame& shaderFrame)
+{
     const auto preparationStart = std::chrono::steady_clock::now();
     auto& self = *impl_;
+    bool emptyProjectPipeline = false;
+    uint32_t projectRequirements = 0;
+    if (!options.projectPipeline.empty())
+    {
+        if (!self.projectModules)
+            throw std::invalid_argument("Project pipeline requires its modules");
+        const auto& projectPipeline = self.projectModules->Pipeline(options.projectPipeline);
+        ValidateProjectRequirements(
+            projectPipeline.requirements, self.runtime.SupportsAccelerationStructures(),
+            self.runtime.SupportsRayQuery(), self.runtime.SupportsRayTracingPipeline());
+        if (options.pipeline != ProjectBase(projectPipeline.base))
+            throw std::invalid_argument("Project pipeline base does not match the host mode");
+        emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;
+        projectRequirements = projectPipeline.requirements;
+        if (emptyProjectPipeline && options.view != SceneView::Final &&
+            options.view != SceneView::Hdr)
+            throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
+    }
     if (self.memoryAlias != options.memoryAlias)
     {
         self.pool.Trim();
         self.memoryAlias = options.memoryAlias;
     }
-    const bool pathTracing = options.pipeline == PipelineType::PathTracing;
-    const bool rayTracing = options.pipeline == PipelineType::RayTracing || pathTracing;
+    const auto preparation = ResolvePipelinePreparation(options.pipeline, projectRequirements);
+    const bool projectLocalLighting = preparation.projectLocalLighting;
+    const bool pathTracing = preparation.path;
+    const bool rayTracing = preparation.rayShadows;
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)
         throw std::invalid_argument("Shadow diagnostics require the ray tracing pipeline");
     if ((options.pathComponentDiagnostics || options.pathHdrDiagnostics ||
@@ -1285,8 +1501,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     if (options.pipeline != PipelineType::Forward && options.pipeline != PipelineType::Deferred &&
         !rayTracing)
         throw std::invalid_argument("Unknown or unavailable scene render pipeline");
-    const bool deferred =
-        options.pipeline == PipelineType::Deferred || options.pipeline == PipelineType::RayTracing;
+    const bool deferred = preparation.deferredLighting;
+    const bool gbuffer = preparation.gbuffer;
     const bool indexed = options.submission != GeometrySubmission::Direct;
     if (pathTracing && (indexed || options.reflectionDiagnostics ||
                         (options.view != SceneView::Final && options.view != SceneView::Hdr)))
@@ -1340,6 +1556,19 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     const auto environmentEnd = options.cpuDiagnostics ? std::chrono::steady_clock::now()
                                                        : std::chrono::steady_clock::time_point{};
     self.shadowMatrix = FitDirectionalShadow(self.snapshot);
+    uint64_t materialPrepareNs = 0;
+    const auto measureMaterial = [&](auto&& operation)
+    {
+        if (!options.cpuDiagnostics)
+            return operation();
+        const auto start = std::chrono::steady_clock::now();
+        auto value = operation();
+        materialPrepareNs += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - start)
+                .count());
+        return value;
+    };
     std::map<std::string, Impl::MaterialInput> frameMaterials;
     std::map<const Impl::MaterialInput*, material::RenderPolicy> framePolicies;
     const auto materialForFrame = [&](const scene::Instance& instance,
@@ -1360,7 +1589,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         return framePolicies.at(&material);
     };
     const bool reflections =
-        pathTracing || (rayTracing && options.reflections &&
+        pathTracing || (preparation.reflections &&
+                        options.reflections &&
                         (options.view == SceneView::Final || options.view == SceneView::Hdr ||
                          options.view == SceneView::ReflectionRaw ||
                          options.view == SceneView::ReflectionHistory ||
@@ -1382,9 +1612,10 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     std::vector<const assets::Mesh*> rayMeshSources;
     std::vector<std::string> rayGeometryKeys;
     std::vector<AccelerationScene::Instance> rayInstances;
-    if (rayTracing)
+    if (rayTracing || preparation.sceneAcceleration || reflections)
     {
-        self.EnsureRayQueryProgram();
+        if (rayTracing)
+            self.EnsureRayQueryProgram();
         std::vector<AccelerationScene::Mesh> rayMeshes;
         for (const auto& instance : self.snapshot.allInstances)
         {
@@ -1424,7 +1655,7 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                     rayInstance.mask |= 1;
             }
             rayInstances.push_back(std::move(rayInstance));
-            if (reflections)
+            if (reflections || preparation.sceneSurfaces)
             {
                 const auto materialKey =
                     instance.material.empty()
@@ -1441,9 +1672,10 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             }
         }
         self.accelerationScene.EnsureMeshes(rayMeshes);
-        if (reflections)
+        if (reflections || preparation.sceneSurfaces)
         {
-            self.EnsureReflectionPrograms();
+            if (reflections)
+                self.EnsureReflectionPrograms();
             if (pathTracing)
                 self.EnsurePathProgram();
             const bool geometryChanged =
@@ -1499,6 +1731,10 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                                         rhi::Format::Rgba32Float, false, true});
     auto cameraDepthFormat = rhi::Format::D32;
     RenderFrame frame;
+    frame.submissionIndex = self.submissionIndex;
+    frame.projectShaders = &shaderFrame;
+    frame.projectSettings =
+        options.projectSettings ? options.projectSettings : self.defaultProjectSettings;
     const auto scan = [&](const std::vector<scene::Instance>& instances, shader::PassRole role,
                           rhi::Format& format)
     {
@@ -1516,7 +1752,7 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             if (role == shader::PassRole::GBuffer &&
                 policy.surface == shader::SurfaceType::Transparent)
                 continue;
-            if (role == shader::PassRole::Forward && deferred &&
+            if (role == shader::PassRole::Forward && gbuffer &&
                 policy.surface != shader::SurfaceType::Transparent)
                 continue;
             if (role == shader::PassRole::ShadowCaster && !material.package->HasRole(role))
@@ -1534,9 +1770,9 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     const auto& cameraCandidates =
         self.snapshot.cpuVisibilityKnown ? self.snapshot.instances : self.snapshot.allInstances;
     if (!pathTracing)
-        scan(cameraCandidates, deferred ? shader::PassRole::GBuffer : shader::PassRole::Forward,
+        scan(cameraCandidates, gbuffer ? shader::PassRole::GBuffer : shader::PassRole::Forward,
              cameraDepthFormat);
-    if (deferred)
+    if (gbuffer)
         scan(cameraCandidates, shader::PassRole::Forward, cameraDepthFormat);
     if (!pathTracing)
     {
@@ -1569,6 +1805,10 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     }
     const auto areaShadowSlice = self.ParameterBuffer(areaShadowData, uploads);
     std::vector<IndexedDrawInput> indexedInputs;
+    const bool indexedShadows =
+        options.submission == GeometrySubmission::IndexedDirect &&
+        self.snapshot.allInstances.size() + self.snapshot.shadowCasters.size() <=
+            IndexedInstanceCapacity;
     using IndexedKey = std::tuple<const Impl::MaterialInput*, shader::PassRole, bool>;
     std::map<IndexedKey, IndexedDrawInput> indexedTemplates;
     std::unordered_set<std::string_view> cpuVisible;
@@ -1601,11 +1841,15 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     uint32_t reflectionOutput = 0, reflectionSamples = 0, reflectionSequence = 0;
     std::string temporalSignature;
     uint32_t temporalOutput = 0, temporalFrames = 0;
-    if (rayTracing)
+    if (rayTracing || preparation.sceneAcceleration || reflections)
     {
         preparedAcceleration = self.accelerationScene.Build(graph, std::move(rayInstances));
         frame.rayTracing.scene = preparedAcceleration->topLevel;
         frame.rayTracing.storage = "RayTracing.SceneAS";
+        frame.rayTracing.accelerationRevision = preparedAcceleration->revision;
+    }
+    if (rayTracing)
+    {
         frame.rayTracing.shadowPipeline = self.rayQueryShadow;
         RayQueryParameters parameters;
         const auto inverse = math::Inverse(self.snapshot.viewProjection);
@@ -1655,6 +1899,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             parameters.environment[3] = float(options.pathSeed);
             if (!self.snapshot.areaLights.empty() && options.pathAreaLightSampling)
                 parameters.reserved[1] = 1;
+            parameters.reserved[2] =
+                options.pathHdrNormalize && options.reflectionDenoise ? 1.f : 0.f;
         }
         parameters.options[2] = self.snapshot.light.shadows ? 1.f : 0.f;
         parameters.options[3] = static_cast<float>(MaxReflectionSamples);
@@ -1698,8 +1944,13 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             append(instance.mask);
             appendTemporal(instance.mask);
         }
+        const auto projectHistoryPrefix = options.projectPipeline.empty()
+                                              ? std::string{}
+                                              : "project/" + options.projectPipeline + "/";
         const auto viewId =
-            pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera;
+            projectHistoryPrefix +
+            (pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera);
+        temporalSignature += projectHistoryPrefix;
         auto& history = self.AcquireReflectionHistory(viewId, target->desc.width,
                                                       target->desc.height, pathTracing);
         reflectionHistory = &history;
@@ -1848,13 +2099,23 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         frame.rayTracing.historyPipeline = pathTracing ? self.pathHistory : self.reflectionHistory;
         if (pathTracing && options.reflectionDenoise)
         {
-            if (options.pathComponentDiagnostics || options.reflectionTemporal)
-                self.EnsurePathComponentProgram();
             frame.rayTracing.pathFilteredComponents =
                 options.pathComponentDiagnostics || options.reflectionTemporal;
-            frame.rayTracing.pathDenoisePipeline = frame.rayTracing.pathFilteredComponents
-                                                       ? self.pathDenoiseComponents
-                                                       : self.pathDenoise;
+            if (options.pathHdrNormalize)
+            {
+                self.EnsurePathNormalizedProgram(frame.rayTracing.pathFilteredComponents);
+                frame.rayTracing.pathDenoisePipeline = frame.rayTracing.pathFilteredComponents
+                                                           ? self.pathDenoiseComponentsNormalized
+                                                           : self.pathDenoiseNormalized;
+            }
+            else
+            {
+                if (frame.rayTracing.pathFilteredComponents)
+                    self.EnsurePathComponentProgram();
+                frame.rayTracing.pathDenoisePipeline = frame.rayTracing.pathFilteredComponents
+                                                           ? self.pathDenoiseComponents
+                                                           : self.pathDenoise;
+            }
         }
         if (pathTracing)
             frame.rayTracing.pathStatisticsPipeline = self.pathStatistics;
@@ -1865,9 +2126,13 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
               (options.view == SceneView::Final || options.view == SceneView::Hdr)) ||
              options.view == SceneView::ReflectionDenoised))
             frame.rayTracing.denoisePipeline = self.reflectionDenoise;
-        frame.rayTracing.reflectionTable = pathTracing ? self.pathTable
-                                           : frame.rayTracing.denoisePipeline
-                                               ? self.reflectionTable
+        if (pathTracing && options.pathHdrNormalize && options.reflectionDenoise)
+            self.EnsurePathProgram(true);
+        frame.rayTracing.reflectionTable =
+            pathTracing
+                ? (options.pathHdrNormalize && options.reflectionDenoise ? self.pathTableNormalized
+                                                                         : self.pathTable)
+            : frame.rayTracing.denoisePipeline ? self.reflectionTable
                                                : self.reflectionTableWithoutGuide;
         if ((frame.rayTracing.denoisePipeline || frame.rayTracing.pathDenoisePipeline) &&
             options.reflectionTemporal && accumulate)
@@ -1878,6 +2143,7 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             const bool validTemporal =
                 temporal.active && temporal.signature == temporalSignature &&
                 temporal.viewId == viewId &&
+                (!pathTracing || temporal.pathHdrNormalize == options.pathHdrNormalize) &&
                 math::Length(temporal.cameraPosition - self.snapshot.cameraPosition) <= 1.f &&
                 math::Dot(direction(temporal.view), direction(self.snapshot.view)) >= .8660254f;
             temporalFrames = validTemporal ? temporal.frames : 0;
@@ -1959,7 +2225,12 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                 pathTracing ? self.pathTemporal : self.reflectionTemporal;
             frame.rayTracing.reconstructionPipelines = self.reflectionReconstruction;
         }
+    }
+    if (reflections || preparation.sceneSurfaces)
+    {
         frame.rayTracing.sampler = self.sampler;
+        frame.rayTracing.surfaceRevision = self.raySurfaceVersion;
+        frame.rayTracing.atlasRevision = self.rayAtlasVersion;
         constexpr std::array<uint32_t, 5> strides{32, 4, 16, 16, 80};
         for (uint32_t i = 0; i < 5; ++i)
             frame.rayTracing.surfaces.push_back(
@@ -1969,11 +2240,14 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                  rendergraph::Use::ShaderRead,
                  {},
                  strides[i]});
-        frame.rayTracing.reflectionTextures = {{10, importTexture(self.rayAtlasView)},
-                                               {13, importTexture(self.environmentAtlas)},
-                                               {15, importTexture(self.brdfLut)}};
-        if (pathTracing)
-            frame.rayTracing.reflectionTextures.pop_back();
+        frame.rayTracing.reflectionTextures = {{10, importTexture(self.rayAtlasView)}};
+        if (reflections)
+        {
+            frame.rayTracing.reflectionTextures.push_back(
+                {13, importTexture(self.environmentAtlas)});
+            if (!pathTracing)
+                frame.rayTracing.reflectionTextures.push_back({15, importTexture(self.brdfLut)});
+        }
     }
     const material::ResourceResolver resolve =
         [&](const shader::Property& property, const std::string& reference)
@@ -2055,7 +2329,13 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                   ? cpuVisible.contains(instance.id)
                   : math::Visible(self.snapshot.viewProjection, instance.bounds)))
             return;
-        const bool indexedDraw = indexed && role != shader::PassRole::ShadowCaster && !transparent;
+        const bool builtinIndexed =
+            material.package->definition.assetId == builtin::Lit ||
+            material.package->definition.assetId == "9120dfaac72c5c1c88f3a41e3ac22447";
+        const bool indexedShadow = indexedShadows && role == shader::PassRole::ShadowCaster &&
+                                   areaShadowIndex < 0 && builtinIndexed;
+        const bool indexedDraw =
+            indexedShadow || (indexed && role != shader::PassRole::ShadowCaster && !transparent);
         const auto& w = instance.world;
         const math::Vec3 x{w.At(0, 0), w.At(1, 0), w.At(2, 0)},
             y{w.At(0, 1), w.At(1, 1), w.At(2, 1)}, z{w.At(0, 2), w.At(1, 2), w.At(2, 2)};
@@ -2067,8 +2347,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             {
                 auto input = found->second;
                 input.instance = instance;
-                input.cpuVisible =
-                    self.snapshot.cpuVisibilityKnown && cpuVisible.contains(instance.id);
+                input.cpuVisible = indexedShadow || (self.snapshot.cpuVisibilityKnown &&
+                                                     cpuVisible.contains(instance.id));
                 input.mesh = &*mesh;
                 input.meshKey = model.id + "/" + mesh->id + "/" + model.key;
                 indexedInputs.push_back(std::move(input));
@@ -2142,9 +2422,11 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         if (validated == validatedMaterials.end())
             validated =
                 validatedMaterials
-                    .emplace(&material, self.materials.Validate(material.package, material.asset))
+                    .emplace(&material, measureMaterial([&]
+                    { return self.materials.Validate(material.package, material.asset); }))
                     .first;
-        auto prepared = self.materials.Prepare(validated->second, prepare, resolve);
+        auto prepared = measureMaterial(
+            [&] { return self.materials.Prepare(validated->second, prepare, resolve); });
         self.generations[material.package.get()] = prepared.generation;
         if (indexedDraw)
         {
@@ -2153,13 +2435,15 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                 throw std::invalid_argument("Indexed raster supports built-in Lit/Unlit only");
             IndexedDrawInput input;
             input.instance = instance;
-            input.cpuVisible = self.snapshot.cpuVisibilityKnown && cpuVisible.contains(instance.id);
+            input.cpuVisible = indexedShadow || (self.snapshot.cpuVisibilityKnown &&
+                                                 cpuVisible.contains(instance.id));
             input.mesh = &*mesh;
             input.meshKey = model.id + "/" + mesh->id + "/" + model.key;
             input.reference = prepared.pipeline;
             input.queue = policy.queue;
             input.stencilReference = prepared.stencilReference;
             input.gbuffer = role == shader::PassRole::GBuffer;
+            input.shadow = indexedShadow;
             input.material.flags[1] = lit ? 0u : 1u;
             input.material.flags[2] = policy.alphaClip ? 1u : 0u;
             input.textures.fill(self.textures.at("white/Linear"));
@@ -2315,12 +2599,12 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
             for (const auto& instance : self.snapshot.allInstances)
                 prepareDraw(instance, shader::PassRole::ShadowCaster, static_cast<int>(i));
         for (const auto& instance : indexed ? self.snapshot.allInstances : self.snapshot.instances)
-            prepareDraw(instance, deferred ? shader::PassRole::GBuffer : shader::PassRole::Forward);
+            prepareDraw(instance, gbuffer ? shader::PassRole::GBuffer : shader::PassRole::Forward);
     }
     if (!pathTracing && !self.snapshot.areaLights.empty())
     {
         DrawPacket draw;
-        draw.pipeline = self.AreaEmitterPipeline(deferred, cameraDepthFormat);
+        draw.pipeline = self.AreaEmitterPipeline(gbuffer, cameraDepthFormat);
         draw.vertices = importBuffer(self.areaVertices, "AreaLight.Vertices", rhi::State::Vertex);
         draw.count = static_cast<uint32_t>(self.snapshot.areaLights.size()) * 6;
         draw.buffers = {
@@ -2332,7 +2616,7 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
              importBuffer(frameConstants.area.buffer, "AreaLight.Data", rhi::State::HostWrite),
              rendergraph::Use::Uniform,
              {frameConstants.area.offset, frameConstants.area.size}}};
-        (deferred ? frame.gbuffer : frame.opaque).push_back(std::move(draw));
+        (gbuffer ? frame.gbuffer : frame.opaque).push_back(std::move(draw));
     }
     if (indexed)
     {
@@ -2375,8 +2659,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         bindings.viewProjection = self.snapshot.viewProjection;
         self.indexedScene->Build(
             graph, indexedInputs, bindings, options.submission != GeometrySubmission::IndexedDirect,
-            frame.opaque, frame.gbuffer, options.submission == GeometrySubmission::GpuCulled,
-            options.cullingDiagnostics);
+            frame.opaque, frame.gbuffer, frame.shadowCasters,
+            options.submission == GeometrySubmission::GpuCulled, options.cullingDiagnostics);
     }
     if (deferred)
     {
@@ -2409,15 +2693,19 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         const std::vector<double> inverseValues(inverse.values.begin(), inverse.values.end());
         prepare.constants[self.deferredLighting->BlockBinding(pass, "DeferredLightingParameters")] =
             {{"InverseViewProjection", {"float4x4", 1, inverseValues}},
-             {"RayTracedShadows", {"uint", 1, {rayTracing ? 1.0 : 0.0}}}};
+             {"RayTracedShadows", {"uint", 1, {rayTracing ? 1.0 : 0.0}}},
+             {"UseLocalLighting", {"uint", 1, {projectLocalLighting ? 1.0 : 0.0}}}};
         for (const auto name :
              {"GBufferAlbedoMetallic", "GBufferNormalRoughness", "GBufferEmissionOcclusion",
               "CameraDepth", "EnvironmentAtlas", "BrdfLut", "MainLightShadow", "ShadowVisibility",
-              "LtcMatrix", "LtcAmplitude", "AreaShadow0", "AreaShadow1"})
+              "LtcMatrix", "LtcAmplitude", "AreaShadow0", "AreaShadow1", "LocalLighting"})
             prepare.deferredResources.insert(self.deferredLighting->ResourceBinding(pass, name));
-        auto prepared = self.materials.Prepare(
-            self.deferredLighting,
-            material::Create(shader::MaterialTemplate(self.deferredLighting)), prepare);
+        auto prepared = measureMaterial([&]
+        {
+            return self.materials.Prepare(
+                self.deferredLighting,
+                material::Create(shader::MaterialTemplate(self.deferredLighting)), prepare);
+        });
         self.generations[self.deferredLighting.get()] = prepared.generation;
         auto& draw = frame.deferredLighting;
         draw.pipeline = prepared.pipeline;
@@ -2444,6 +2732,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                                     binding.space});
         }
         const std::map<std::string, std::string> textureNames{
+            {"LocalLighting", projectLocalLighting ? "Deferred.LocalLighting"
+                                                   : importTexture(self.textures.at("white/Linear"))},
             {"GBufferAlbedoMetallic", "GBuffer.AlbedoMetallic"},
             {"GBufferNormalRoughness", "GBuffer.NormalRoughness"},
             {"GBufferEmissionOcclusion", "GBuffer.EmissionOcclusion"},
@@ -2471,14 +2761,42 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                 {resource.slot, found->second, static_cast<uint32_t>(resource.scope)});
         }
     }
-    if (pathTracing)
+    const auto pipelineBuildStart = options.cpuDiagnostics ? std::chrono::steady_clock::now()
+                                                           : std::chrono::steady_clock::time_point{};
+    if (options.pipeline == PipelineType::PathTracing)
         self.pathTracingPipeline.Build(graph, frame);
-    else if (rayTracing)
+    else if (options.pipeline == PipelineType::RayTracing)
         self.rayTracingPipeline.Build(graph, frame);
-    else if (deferred)
+    else if (options.pipeline == PipelineType::Deferred)
         self.deferredPipeline.Build(graph, frame);
-    else
+    else if (!emptyProjectPipeline)
         self.forwardPipeline.Build(graph, frame);
+    std::string projectOutput;
+    std::optional<ProjectHistoryFrame> projectHistoryFrame;
+    if (!options.projectPipeline.empty())
+    {
+        graph.Retain(self.projectModules);
+        try
+        {
+            projectHistoryFrame.emplace(self.projectHistory, graph, self.runtime,
+                                        options.projectPipeline, self.document.activeCamera);
+            projectOutput = self.projectModules->Build(
+                options.projectPipeline, graph, frame, self.runtime, &*projectHistoryFrame,
+                self.project, self.snapshot, self.shaderTarget, self.projectState);
+            projectHistoryFrame->ValidateComplete();
+        }
+        catch (const ProjectPipelineError&)
+        {
+            throw;
+        }
+        catch (const std::exception& failure)
+        {
+            throw ProjectPipelineError("Project graph build failed: " +
+                                       std::string(failure.what()));
+        }
+    }
+    const auto pipelineBuildEnd = options.cpuDiagnostics ? std::chrono::steady_clock::now()
+                                                         : std::chrono::steady_clock::time_point{};
     if (reflections)
     {
         graph.Export(graph.GetTexture(frame.rayTracing.historyRadiance), rhi::State::Sampled);
@@ -2500,6 +2818,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                          rhi::State::Sampled);
     }
     std::string displaySource = pathTracing ? "PathTracing.DisplayRadiance" : "CameraColor";
+    if (!projectOutput.empty())
+        displaySource = projectOutput;
     if (options.view == SceneView::ReflectionRaw)
         displaySource = "RayTracing.RawRadiance";
     else if (options.view == SceneView::ReflectionHistory)
@@ -2539,9 +2859,12 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     displayPreparation.constants.clear();
     displayPreparation.deferredResources.insert(
         self.toneMapping->ResourceBinding(displayHandle, "HdrColor"));
-    const auto display = self.materials.Prepare(
-        self.toneMapping, material::Create(shader::MaterialTemplate(self.toneMapping)),
-        displayPreparation);
+    const auto display = measureMaterial([&]
+    {
+        return self.materials.Prepare(
+            self.toneMapping, material::Create(shader::MaterialTemplate(self.toneMapping)),
+            displayPreparation);
+    });
     self.generations[self.toneMapping.get()] = display.generation;
     const auto fullscreen = importBuffer(self.fullscreen, "Display.Triangle", rhi::State::Vertex);
     std::vector<std::pair<rhi::Binding, std::string>> displayBuffers;
@@ -2637,8 +2960,9 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         auto buffer = graph.ImportBuffer("Scene.Hdr.Readback", result.sceneHdr,
                                          {rhi::State::CopyDest, false});
         auto pass = graph.AddCopyPass("Scene.Hdr.Readback");
-        const auto source =
-            pass.ReadTexture(pathTracing ? "PathTracing.DisplayRadiance" : "CameraColor");
+        const auto source = pass.ReadTexture(!projectOutput.empty() ? projectOutput
+                                             : pathTracing          ? "PathTracing.DisplayRadiance"
+                                                                    : "CameraColor");
         buffer = pass.WriteBuffer(buffer);
         pass.Execute([buffer, source, pitch](rendergraph::CopyContext& context)
                      { context.CopyTexture(buffer, source, pitch, false); });
@@ -2807,6 +3131,8 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
         result.assetUpdateNs = ns(extractStart - assetStart);
         result.sceneExtractNs = ns(extractEnd - extractStart);
         result.environmentUpdateNs = ns(environmentEnd - environmentStart);
+        result.pipelineBuildNs = ns(pipelineBuildEnd - pipelineBuildStart);
+        result.materialPrepareNs = materialPrepareNs;
     }
     std::map<std::string, Impl::TemporalHistory::InstanceTransform> nextPathInstances;
     if (pathTracing && frame.rayTracing.temporalPipeline)
@@ -2832,11 +3158,49 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
                                                                       instance.world});
         }
     }
-    graph.Compile({.profile = options.profile,
-                   .recordingThreads = options.recordingThreads,
-                   .asyncCompute = options.asyncCompute,
-                   .memoryAlias = options.memoryAlias});
-    auto submitted = graph.Execute(self.pool, swapchain);
+    try
+    {
+        graph.Compile({.profile = options.profile,
+                       .recordingThreads = options.recordingThreads,
+                       .asyncCompute = options.asyncCompute,
+                       .memoryAlias = options.memoryAlias});
+    }
+    catch (const std::exception& failure)
+    {
+        if (!options.projectPipeline.empty())
+            throw ProjectPipelineError("Project graph compilation failed: " +
+                                       std::string(failure.what()));
+        throw;
+    }
+    try
+    {
+        shaderFrame.Validate();
+    }
+    catch (const std::exception& failure)
+    {
+        throw ProjectPipelineError("Project shader candidate rejected: " +
+                                   std::string(failure.what()));
+    }
+    const auto beforeSubmit = self.runtime.LastSubmitted();
+    auto submitted = [&]
+    {
+        try
+        {
+            return graph.Execute(self.pool, swapchain);
+        }
+        catch (const std::exception& failure)
+        {
+            if (!options.projectPipeline.empty() && !self.runtime.Poisoned() &&
+                self.runtime.LastSubmitted() == beforeSubmit)
+                throw ProjectPipelineError("Project graph execution failed before submission: " +
+                                           std::string(failure.what()));
+            throw;
+        }
+    }();
+    ++self.submissionIndex;
+    shaderFrame.Commit();
+    if (projectHistoryFrame)
+        projectHistoryFrame->Commit(submitted.completion);
     if (indexed)
     {
         self.indexedScene->Commit(submitted.completion);
@@ -2869,8 +3233,11 @@ SceneReadback SceneRenderer::Render(std::shared_ptr<rhi::Texture> target, rhi::S
     if (temporal.active)
     {
         temporal.signature = std::move(temporalSignature);
+        temporal.pathHdrNormalize = pathTracing && options.pathHdrNormalize;
         temporal.viewId =
-            pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera;
+            (options.projectPipeline.empty() ? std::string{}
+                                             : "project/" + options.projectPipeline + "/") +
+            (pathTracing ? "path/" + self.document.activeCamera : self.document.activeCamera);
         temporal.index = temporalOutput;
         temporal.initialized[temporalOutput] = true;
         temporal.viewProjection = self.snapshot.viewProjection;

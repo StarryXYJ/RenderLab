@@ -24,12 +24,21 @@ internal struct CloseReport
     public uint ValidationErrors, WorkerFailed;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct ProjectSettingsState
+{
+    public ulong RequestedId, AppliedId, RejectedId;
+}
+
 internal static class NativeMethods
 {
     private const string Library = "renderlab_editor_bridge";
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_editor_abi_version")]
     internal static extern uint AbiVersion();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_project_scenes")]
+    internal static extern int ProjectScenes([MarshalAs(UnmanagedType.LPUTF8Str)] string project,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string shaders, [Out] byte[]? output, uint capacity, out uint required);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_request_snapshot")]
     internal static extern int RequestSnapshot(ulong session);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_acquire_snapshot")]
@@ -44,6 +53,10 @@ internal static class NativeMethods
     internal static extern int IsRetired(ulong session, out uint retired);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_configure_v2")]
     internal static extern int ConfigureV2(ulong session, in ViewportConfig config);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_configure_project_v1")]
+    internal static extern int ConfigureProject(ulong session, in ViewportConfig config, byte[] json, uint length);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_get_project_settings_state")]
+    internal static extern int GetProjectSettingsState(ulong session, out ProjectSettingsState state);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_get_config")]
     internal static extern int GetConfig(ulong session, out ViewportConfigState state, out ViewportConfig defaults);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_config_text")]
@@ -57,12 +70,13 @@ internal static class NativeMethods
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_camera")]
     internal static extern int Camera(ulong session, [In, Out] float[] pose, uint write);
 
-    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_create")]
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_create_v2")]
     internal static extern int Create(nint parent, uint backend, uint validation, uint profiling,
         uint targetFps, uint continuous,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string project,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string shaders,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string log,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? sceneId,
         out ulong session, out nint child);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "rl_viewport_update")]
@@ -100,7 +114,13 @@ internal static class NativeMethods
     }
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll")]
     internal static extern nint SetFocus(nint window);
+    [DllImport("user32.dll")]
+    internal static extern nint GetCapture();
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ReleaseCapture();

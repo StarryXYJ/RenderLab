@@ -32,12 +32,12 @@
             <TextBlock Grid.Column="1" Classes="mono muted" Text="{Binding IntervalLabel}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Statistics}" />
             <TextBlock Grid.Column="2" Classes="muted" Text="{Binding SourceLabel}" ToolTip.Tip="{Binding Summary}" MaxWidth="230" TextTrimming="CharacterEllipsis" />
         </Grid>
-        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
           <StackPanel>
             <Border Height="90" Background="#222222" BorderBrush="{DynamicResource WorkbenchBorder}" BorderThickness="0,1" Padding="10,4">
                 <controls:FrameTimelineControl x:Name="Timeline" />
             </Border>
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <Expander Classes="inspector" Header="GPU Pass" IsExpanded="True">
             <StackPanel MinWidth="1010">
                 <Border Classes="tableHeader">
                     <Grid ColumnDefinitions="200,85,65,65,65,70,65,135,65,65,90">
@@ -60,13 +60,19 @@
                     </Border>
                 </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
             </StackPanel>
-            </ScrollViewer>
-        <Expander Classes="inspector" Header="Frame details">
-            <ScrollViewer MaxHeight="220"><StackPanel Margin="12,0,12,10" Spacing="8">
+            </Expander>
+        <Expander Classes="inspector" Header="CPU" IsExpanded="True">
+            <StackPanel Margin="12,0,12,10" Spacing="8">
+                <CheckBox Content="CPU detail recording" IsChecked="{Binding CpuDetail}" ToolTip.Tip="Enables extra CPU clocks independently of GPU timing" />
+                <TextBlock Classes="mono" Text="{Binding CpuDetailText}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Expander>
+        <Expander Classes="inspector" Header="Frame details" IsExpanded="True">
+            <StackPanel Margin="12,0,12,10" Spacing="8">
                 <TextBlock Classes="mono" Text="{Binding Summary}" TextWrapping="Wrap" />
                 <TextBlock Classes="mono muted" Text="{Binding Details}" TextWrapping="Wrap" />
                 <TextBlock Classes="muted" Text="{Binding ExportPath}" TextWrapping="Wrap" />
-            </StackPanel></ScrollViewer>
+            </StackPanel>
         </Expander>
           </StackPanel>
         </ScrollViewer>

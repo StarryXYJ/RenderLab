@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "values": {
+    "example.blue": 0.75,
+    "node.13.example.empty.4.near.v1.scale": 1.0,
+    "node.13.example.empty.3.far.v1.scale": 1.0
+  }
+}

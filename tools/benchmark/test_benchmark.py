@@ -170,6 +170,24 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pipeline/submission"):
             run.load_suite(config, args)
 
+    def test_scene_is_forwarded_and_compared(self):
+        config, data, args = self.suite()
+        data["cases"][0]["scene"] = "Pbr.scene"
+        analyze.write_json(config, data)
+        _, _, _, cases = run.load_suite(config, args)
+        with patch("run.execute", return_value=7), self.assertRaises(ValueError):
+            run.run_suite(config, self.root / "output", args)
+        command = analyze.read_json(self.root / "output/manifest.json")["runs"][0]["command"]
+        self.assertEqual(command[command.index("--scene") + 1], "Pbr.scene")
+        a, _, _, _ = self.recording()
+        b, _, _, _ = self.recording("second", "vulkan")
+        report = analyze.read_json(b)
+        report["scene"] = "Shadow.scene"
+        analyze.write_json(b, report)
+        with self.assertRaisesRegex(ValueError, "Incomparable"):
+            analyze.analyze([a, b], self.root / "analysis-scene")
+        self.assertEqual(cases[0]["scene"], "Pbr.scene")
+
     def test_suite_provenance_must_match(self):
         a, _, _, _ = self.recording()
         b, _, _, _ = self.recording("second", "vulkan")

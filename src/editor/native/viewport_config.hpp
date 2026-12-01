@@ -18,14 +18,14 @@ inline void ValidateConfig(const rl_viewport_config& c)
     };
     require(c.size == sizeof(c) && c.version == 1 && c.request_id > 0,
             "Invalid configuration size/version/request ID");
-    require(c.pipeline >= 1 && c.pipeline <= 4 && c.submission <= 3 && c.view <= 7,
+    require(c.pipeline >= 1 && c.pipeline <= 4 + 64 * 256 && c.submission <= 3 && c.view <= 7,
             "Unknown pipeline/submission/debug view");
     require(c.pipeline != 4 || (c.submission == 0 && c.view <= 1 && (c.flags & 32u) == 0),
             "Path tracing requires direct submission and Final/HDR view without culling readback");
     require(c.recording_threads >= 1 && c.recording_threads <= 16,
             "Recording threads must be in [1,16]");
     require(c.async_compute <= 1 && c.memory_alias <= 1 && c.profiling <= 1 && c.continuous <= 1 &&
-                c.target_fps <= 240 && (c.flags & ~63u) == 0,
+                c.target_fps <= 240 && (c.flags & ~255u) == 0,
             "Invalid execution flags or target FPS");
     require(c.shadow_resolution >= 128 && c.shadow_resolution <= 2048 &&
                 !(c.shadow_resolution & (c.shadow_resolution - 1)),
@@ -57,17 +57,20 @@ inline renderer::SceneRenderOptions RenderOptions(const rl_viewport_config& c,
                                                   const scene::MainLight& source)
 {
     renderer::SceneRenderOptions options;
-    options.pipeline = static_cast<renderer::PipelineType>(c.pipeline);
+    options.pipeline = c.pipeline <= 4 ? static_cast<renderer::PipelineType>(c.pipeline)
+                                       : renderer::PipelineType::Forward;
     options.submission = static_cast<renderer::GeometrySubmission>(c.submission);
     options.recordingThreads = c.recording_threads;
     options.asyncCompute = c.async_compute != 0;
     options.memoryAlias = c.memory_alias != 0;
     options.profile = c.profiling != 0;
+    options.cpuDiagnostics = (c.flags & 128u) != 0;
     options.cullingDiagnostics = (c.flags & 32) != 0;
     options.view = static_cast<renderer::SceneView>(c.view);
     options.reflections = (c.flags & 1) != 0;
     options.reflectionHistory = (c.flags & 2) != 0;
     options.reflectionDenoise = (c.flags & 4) != 0;
+    options.pathHdrNormalize = (c.flags & 64) != 0;
     options.reflectionTemporal = (c.flags & 8) != 0;
     auto light = source;
     light.direction = math::Normalize({c.light_x, c.light_y, c.light_z});

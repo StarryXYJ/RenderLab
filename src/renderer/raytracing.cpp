@@ -7,14 +7,12 @@
 
 namespace renderlab::renderer
 {
-void PathTracingFeature::Build(rendergraph::Graph& graph, const RenderFrame& frame)
+void PathTraceFeature::Build(rendergraph::Graph& graph, const RenderFrame& frame)
 {
     using namespace rendergraph;
     const auto& input = frame.rayTracing;
-    if (!input.scene || !input.reflectionTable || !input.historyPipeline ||
-        !input.pathStatisticsPipeline || input.historyRadiance.empty() ||
-        input.historyDirectRadiance.empty() || input.historyDiffuseRadiance.empty())
-        throw std::invalid_argument("Path tracing requires a scene, shader table and history");
+    if (!input.scene || !input.reflectionTable)
+        throw std::invalid_argument("Path tracing requires a scene and shader table");
     const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
     graph.CreateTexture("PathTracing.RawRadiance",
                         {camera.width, camera.height, rhi::Format::Rgba32Float, true, false});
@@ -104,6 +102,21 @@ void PathTracingFeature::Build(rendergraph::Graph& graph, const RenderFrame& fra
                 context.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });
     }
+}
+void PathAccumulateFeature::Build(rendergraph::Graph& graph, const RenderFrame& frame)
+{
+    using namespace rendergraph;
+    const auto& input = frame.rayTracing;
+    if (!input.historyPipeline || !input.pathStatisticsPipeline || input.historyRadiance.empty() ||
+        input.historyDirectRadiance.empty() || input.historyDiffuseRadiance.empty())
+        throw std::invalid_argument("Path accumulation requires prepared history");
+    const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+    const auto parameters = input.reflectionParameters;
+    const auto raw = graph.GetTexture("PathTracing.RawRadiance");
+    const auto rawDirect = graph.GetTexture("PathTracing.RawDirectRadiance");
+    const auto rawDiffuse = graph.GetTexture("PathTracing.RawDiffuseRadiance");
+    const auto batchMoments = graph.GetBuffer("PathTracing.BatchMoments");
+    const uint64_t momentBytes = uint64_t(camera.width) * camera.height * 8;
     auto history = graph.AddComputePass("PathTracing.Accumulate");
     const auto current = history.ReadTexture(raw);
     const auto previous =
@@ -177,6 +190,21 @@ void PathTracingFeature::Build(rendergraph::Graph& graph, const RenderFrame& fra
             context.BindBuffer(6, outputMoments, 0, momentBytes, 8);
             context.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
         });
+}
+void PathDisplayFeature::Build(rendergraph::Graph& graph, const RenderFrame& frame)
+{
+    using namespace rendergraph;
+    const auto& input = frame.rayTracing;
+    const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
+    const auto parameters = input.reflectionParameters;
+    const auto accumulated = graph.GetTexture(input.historyRadiance);
+    const auto directAccumulated = graph.GetTexture(input.historyDirectRadiance);
+    const auto diffuseAccumulated = graph.GetTexture(input.historyDiffuseRadiance);
+    const auto surfaceGuide = graph.GetTexture("PathTracing.SurfaceGuide");
+    const auto materialGuide = graph.GetTexture("PathTracing.MaterialGuide");
+    const auto secondaryGuide = graph.GetTexture("PathTracing.SecondaryGuide");
+    const auto outputMoments = graph.GetBuffer(input.historyStatistics);
+    const uint64_t momentBytes = uint64_t(camera.width) * camera.height * 8;
     if (!input.pathDenoisePipeline)
     {
         graph.SetTexture("PathTracing.DisplayRadiance", accumulated);
@@ -277,6 +305,12 @@ void PathTracingFeature::Build(rendergraph::Graph& graph, const RenderFrame& fra
             context.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
         });
     graph.SetTexture("PathTracing.DisplayRadiance", display);
+}
+void PathTracingFeature::Build(rendergraph::Graph& graph, const RenderFrame& frame)
+{
+    PathTraceFeature{}.Build(graph, frame);
+    PathAccumulateFeature{}.Build(graph, frame);
+    PathDisplayFeature{}.Build(graph, frame);
 }
 void RayQueryShadowFeature::Build(rendergraph::Graph& graph, const RenderFrame& frame)
 {

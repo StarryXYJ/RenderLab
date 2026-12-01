@@ -40,6 +40,54 @@
                     <TextBlock Classes="error" Text="{Binding ErrorText}" />
                     <TextBlock Classes="error" Text="{Binding Settings.Error}" />
                 </StackPanel>
+                <Expander x:Name="ProjectSettingsGroup" Classes="inspector" Header="Project settings" IsVisible="{Binding ProjectSettings.IsAvailable}">
+                    <StackPanel Margin="12,0,12,12" Spacing="8">
+                        <TextBlock Classes="muted" Text="Edit values, then select Apply." />
+                        <Grid Classes="property" ColumnDefinitions="112,*">
+                            <TextBlock Classes="label" Text="Scene override" />
+                            <CheckBox x:Name="SceneOverrideControl" Grid.Column="1" IsChecked="{Binding ProjectSettings.SceneOverride}"
+                                      IsEnabled="{Binding ProjectSettings.CanEdit}" AutomationProperties.Name="Scene override"
+                                      ToolTip.Tip="Switching scope discards unapplied edits; saved scene values are retained" />
+                        </Grid>
+                        <controls:WorkbenchSettingPanel x:Name="ProjectSettingsPanel" PropertyAccessor="{Binding ProjectSettings.PropertyAccessor}"
+                            DescriptorProvider="{Binding ProjectSettings.DescriptorProvider}"
+                            Targets="{Binding ProjectSettings.Targets}"
+                            ShowNavigation="False" IsEnabled="{Binding ProjectSettings.CanEdit}">
+                            <controls:WorkbenchSettingPanel.Styles>
+                                <Style Selector="TextBlock.main-header">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </Style>
+                            </controls:WorkbenchSettingPanel.Styles>
+                        </controls:WorkbenchSettingPanel>
+                        <ItemsControl ItemsSource="{Binding ProjectSettings.NodeSettings}"
+                                      IsEnabled="{Binding ProjectSettings.CanEdit}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NodeSettingsViewModel">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Classes="muted" Text="{Binding Title}" TextWrapping="Wrap" />
+                                        <controls:WorkbenchSettingPanel PropertyAccessor="{Binding PropertyAccessor}"
+                                            DescriptorProvider="{Binding DescriptorProvider}" Targets="{Binding Targets}"
+                                            ShowNavigation="False">
+                                            <controls:WorkbenchSettingPanel.Styles>
+                                                <Style Selector="TextBlock.main-header">
+                                                    <Setter Property="IsVisible" Value="False" />
+                                                </Style>
+                                            </controls:WorkbenchSettingPanel.Styles>
+                                        </controls:WorkbenchSettingPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="muted" Text="{Binding ProjectSettings.Status}" TextWrapping="Wrap" />
+                        <TextBlock Classes="error" Text="{Binding ProjectSettings.Error}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding ProjectSettings.CanEdit}">
+                            <Button Classes="command" Content="Defaults" Command="{Binding ProjectSettings.DefaultsCommand}" />
+                            <Button Classes="command" Content="Load preset" Command="{Binding ProjectSettings.LoadPresetCommand}" />
+                            <Button Classes="command" Content="Save preset" Command="{Binding ProjectSettings.SavePresetCommand}" />
+                            <Button Classes="primary" Content="Apply" Command="{Binding ProjectSettings.ApplyCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Expander>
                 <Expander Classes="inspector" Header="Execution" IsExpanded="True" IsEnabled="{Binding Settings.Ready}">
                     <StackPanel Margin="12,0,12,12" Spacing="8">
                         <Grid Classes="property" ColumnDefinitions="112,*">
@@ -92,9 +140,10 @@
                 </Expander>
                 <Expander Classes="inspector" Header="Ray tracing" IsEnabled="{Binding Settings.Ready}">
                     <StackPanel Margin="12,0,12,12" Spacing="6">
-                        <Grid Classes="property" ColumnDefinitions="112,*"><TextBlock Classes="label" Text="Reflections" /><CheckBox Grid.Column="1" IsChecked="{Binding Settings.Reflections}" AutomationProperties.Name="Reflections" ToolTip.Tip="Applies to the hybrid Ray Tracing pipeline" /></Grid>
+                        <Grid Classes="property" ColumnDefinitions="112,*"><TextBlock Classes="label" Text="Reflections" /><CheckBox Grid.Column="1" IsChecked="{Binding Settings.Reflections}" AutomationProperties.Name="Reflections" ToolTip.Tip="Controls reflection-enabled pipelines" /></Grid>
                         <Grid Classes="property" ColumnDefinitions="112,*"><TextBlock Classes="label" Text="Reflect history" /><CheckBox Grid.Column="1" IsChecked="{Binding Settings.History}" AutomationProperties.Name="Progressive accumulation" ToolTip.Tip="Hybrid reflection history; Path Tracing always accumulates" /></Grid>
                         <Grid Classes="property" ColumnDefinitions="112,*"><TextBlock Classes="label" Text="Spatial denoise" /><CheckBox Grid.Column="1" IsChecked="{Binding Settings.Denoise}" AutomationProperties.Name="Spatial denoising" ToolTip.Tip="Filters the display; Path Tracing raw history is preserved" /></Grid>
+                        <Grid Classes="property" ColumnDefinitions="112,*"><TextBlock Classes="label" Text="Path HDR filter" /><CheckBox Grid.Column="1" IsChecked="{Binding Settings.PathHdrNormalize}" AutomationProperties.Name="Path HDR normalization" ToolTip.Tip="Experimental biased per-sample HDR compression; switching resets accumulation; requires spatial denoising" /></Grid>
                         <Grid Classes="property" ColumnDefinitions="112,*"><TextBlock Classes="label" Text="Reprojection" /><CheckBox Grid.Column="1" IsChecked="{Binding Settings.Temporal}" AutomationProperties.Name="Temporal reprojection" ToolTip.Tip="Temporal reconstruction for reflections and path tracing" /></Grid>
                     </StackPanel>
                 </Expander>

@@ -121,7 +121,7 @@ def collect_inputs(inputs):
 def compatible_key(report):
     identity = report["adapterIdentity"]
     benchmark = report["benchmark"]
-    return (str(Path(report["project"]).resolve()), report["width"], report["height"], report["quality"],
+    return (str(Path(report["project"]).resolve()), report.get("scene", ""), report["width"], report["height"], report["quality"],
             report["view"], report["validation"], report["buildConfiguration"], report["adapter"],
             identity["vendorId"], identity["deviceId"], identity["software"],
             benchmark["timingMode"], benchmark["requestedFrames"], benchmark["requestedSeconds"],

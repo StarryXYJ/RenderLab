@@ -11,6 +11,8 @@ shader "RenderLab/DeferredLighting"
         {
             float4x4 InverseViewProjection;
             uint RayTracedShadows;
+            uint UseLocalLighting;
+            Texture2D<float4> LocalLighting;
             Texture2D<float4> GBufferAlbedoMetallic;
             Texture2D<float4> GBufferNormalRoughness;
             Texture2D<float4> GBufferEmissionOcclusion;

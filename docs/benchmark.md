@@ -60,7 +60,7 @@ B3.4 的默认 View 缓存命中不进入 `rhiViewCreateMs`，该项计数表示
 
 CPU 区间不覆盖所有对象析构，例如被 Graph 剔除的资源可能在 Render 返回前释放；它们不能作为完整线程 CPU profile。分析器核对各项 totalMs 与逐帧增量之和，并在报告/可选图表中展示操作时间和 calls/frame。扩展样本与实际定位见 [B2 记录](performance/b2-pbr-rtx5060.md)。
 
-`sample/benchmark/pbr-diagnostics.json` 提供完整 PBR 720p、低分辨率 257×193、BRDF 查看和较小的原始 RenderLab 场景。BRDF 查看仍经过场景参数/材质准备，但无消费者的场景绘制在 Graph 编译时剔除，可以用实际调用计数区分准备开销和 Draw/描述符开销。原始场景用于对照较少 Draw 的创建计数；CPU 探针不改变资源分配与帧提交策略。
+`tools/benchmark/suites/pbr-diagnostics.json` 提供完整 PBR 720p、低分辨率 257×193、BRDF 查看和较小的原始 RenderLab 场景。BRDF 查看仍经过场景参数/材质准备，但无消费者的场景绘制在 Graph 编译时剔除，可以用实际调用计数区分准备开销和 Draw/描述符开销。原始场景用于对照较少 Draw 的创建计数；CPU 探针不改变资源分配与帧提交策略。
 
 ### 场景准备分解与 CPU kernel
 
@@ -83,20 +83,20 @@ exe hash 区分，不把运行时源码哈希当作编译器或 ISA 身份。
 报告保留构建配置、MSVC 版本、逻辑核数、真实 exe SHA-256 和运行时源码哈希；源码哈希不冒充编译时身份，
 不得在构建/运行中改源码后宣称配对来源一致。报告拒绝覆盖。`--verify` 运行小规模确定性 fixture
 和环境输出检查，CTest 入口为 cpu_benchmark.contracts。它不代替 math 随机参考与 GPU 画面回归。
-`sample/benchmark/foundation.json` 分别保存关闭探针的正式 case 和启用探针的 PBR 诊断 case，
+`tools/benchmark/suites/foundation.json` 分别保存关闭探针的正式 case 和启用探针的 PBR 诊断 case，
 沿用已有顺序运行、源 hash 核对及逐帧流式数据，不把两类结果混合。
 
 ## 批量执行与聚合
 
-正式工具位于 tools/benchmark，示例配置为 sample/benchmark/pbr.json。配置 schemaVersion=1，以 defaults 加 cases 的局部覆盖描述场景；executable/project 相对配置文件解析，CLI 覆盖路径相对当前目录解析。可增加场景、后端子集、重复次数、时长/预热、尺寸、质量、显示视图与显式 validation。
+正式工具位于 tools/benchmark，示例配置为 tools/benchmark/suites/pbr.json。配置 schemaVersion=1，以 defaults 加 cases 的局部覆盖描述场景；executable/project 相对配置文件解析，CLI 覆盖路径相对当前目录解析。可增加场景、后端子集、重复次数、时长/预热、尺寸、质量、显示视图与显式 validation。
 
-M6 增加 pipeline（默认 forward）与 submission（默认 direct）设置。Runner 将选择传入 CLI 并核对报告；分析器拒绝把同一 case 下不同管线/提交方式混为可比较配置。GPU Driven 配置与生成规模场景见 sample/benchmark/gpu-driven.json 和 [测量记录](performance/m6-gpu-driven.md)。
+M6 增加 pipeline（默认 forward）与 submission（默认 direct）设置。Runner 将选择传入 CLI 并核对报告；分析器拒绝把同一 case 下不同管线/提交方式混为可比较配置。GPU Driven 配置与生成规模场景见 tools/benchmark/suites/gpu-driven.json 和 [测量记录](performance/m6-gpu-driven.md)。
 
 M6.3 增加 `recordingThreads`（整数 1..16，默认 1），映射到场景 CLI 的 `--recording-threads`。它只控制原生命令包翻译的并行度，Graph 回调/准备仍在 owner 线程。Runner 核对报告中的线程数，分析器也将其纳入可比配置键。开启 CPU 探针时，`rhiNativeRecordMs` 记录并行录制的墙钟时间，已包含于 `rhiNativeSubmitMs`；HeapBind 时间是所有线程之和，不能与墙钟相加。分块与生命周期见 [并行录制](parallel-recording.md)。
 
-M6.4 增加 `asyncCompute`（布尔值，默认 false），映射到 `--async-compute`，同样纳入报告核对与可比配置键。示例 [async-compute.json](../sample/benchmark/async-compute.json) 使用 GPU 剔除，比较 1/4 CPU 线程与单/双队列。`gpuQueueSpanMs` 是已计时 Pass 的总跨度，`gpuQueueOverlapMs` 是不同队列已计时区间的交集和；不把 GPU Pass 耗时相加当作有重叠时的 GPU 总时长。最后完成测量帧的 `queueTimeline` 与实际入队的 `queueSubmissions` 保存队列、时间域及等待/信号值，见 [异步 Compute](async-compute.md)。
+M6.4 增加 `asyncCompute`（布尔值，默认 false），映射到 `--async-compute`，同样纳入报告核对与可比配置键。示例 [async-compute.json](../tools/benchmark/suites/async-compute.json) 使用 GPU 剔除，比较 1/4 CPU 线程与单/双队列。`gpuQueueSpanMs` 是已计时 Pass 的总跨度，`gpuQueueOverlapMs` 是不同队列已计时区间的交集和；不把 GPU Pass 耗时相加当作有重叠时的 GPU 总时长。最后完成测量帧的 `queueTimeline` 与实际入队的 `queueSubmissions` 保存队列、时间域及等待/信号值，见 [异步 Compute](async-compute.md)。
 
-M6.5 的 `memoryAlias`（布尔值，默认 false）映射到 `--memory-alias`，纳入报告核对与可比配置键。示例 [memory-alias.json](../sample/benchmark/memory-alias.json) 比较没有复用机会的 PBR64、257×193 与 1280×720 Shadow，分别对 1 线程/单队列和 4 线程/异步组合开关 Alias。PBR64 输入先由 indexed_scene 测试生成。显存比较使用原生账本的 used/highWater，池的普通资源估算与共享 backing 字节不能混作原生用量；图 dump 的 aliasGroups 给出实际组和生命周期，见 [内存 Alias](memory-alias.md)。
+M6.5 的 `memoryAlias`（布尔值，默认 false）映射到 `--memory-alias`，纳入报告核对与可比配置键。示例 [memory-alias.json](../tools/benchmark/suites/memory-alias.json) 比较没有复用机会的 PBR64、257×193 与 1280×720 Shadow，分别对 1 线程/单队列和 4 线程/异步组合开关 Alias。PBR64 输入先由 indexed_scene 测试生成。显存比较使用原生账本的 used/highWater，池的普通资源估算与共享 backing 字节不能混作原生用量；图 dump 的 aliasGroups 给出实际组和生命周期，见 [内存 Alias](memory-alias.md)。
 
 Runner 顺序执行子进程，不并发占用 GPU；每次重复反转后端顺序。每次运行保存命令数组、cwd、退出码、console/player 日志、最终设备报告、计时报告、逐帧数据及测量外截图。manifest 保存工作区 revision/脏状态、真实 exe SHA-256、部署 Shader 与项目源资产 hash；工作区 revision 不冒充编译时 revision。整组结束再次核对内容，变化则拒绝将整组标记 complete。失败/超时/中断记录到清单并退出，不用成功样本掩盖失败。
 

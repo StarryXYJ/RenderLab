@@ -3,7 +3,10 @@
 #include "editor/native/camera_input.hpp"
 #include "editor/native/snapshot_store.hpp"
 #include "editor/native/viewport_config.hpp"
+#include "renderer/project_module.hpp"
+#include "renderer/project_settings.hpp"
 
+#include "assets/database.hpp"
 #include "core/log.hpp"
 #include "platform/text.hpp"
 #include "platform/window.hpp"
@@ -45,11 +48,12 @@ uint64_t ElapsedNs(Clock::time_point start)
     return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count());
 }
-nlohmann::json ConfigurationJson(const rl_viewport_config& c)
+nlohmann::json ConfigurationJson(const rl_viewport_config& c, const std::string& pipelineId)
 {
     return {{"version", c.version},
             {"requestId", c.request_id},
             {"pipeline", c.pipeline},
+            {"pipelineId", pipelineId},
             {"submission", c.submission},
             {"recordingThreads", c.recording_threads},
             {"asyncCompute", c.async_compute},
@@ -145,6 +149,7 @@ struct RenderState
     std::unique_ptr<renderer::SceneRenderer> scene;
     std::unique_ptr<rhi::Swapchain> swapchain;
     renderer::SceneRenderOptions options;
+    uint32_t pipelineSelection = 2;
     scene::Transform initialCamera;
     float cameraSpeed = 3;
     std::array<uint64_t, 2> completions{};
@@ -172,7 +177,7 @@ struct RenderState
 
     RenderState(HWND window, uint32_t backend, bool validation, bool profiling,
                 const std::filesystem::path& project, const std::filesystem::path& shaders,
-                Logger& output, bool vsync)
+                Logger& output, bool vsync, const std::string& sceneId)
         : logger(output), child(window)
     {
         device =
@@ -187,8 +192,8 @@ struct RenderState
                                  report.driverVersion));
         runtime->SetAllocationBudget(2048ull * 1024 * 1024);
         scene = std::make_unique<renderer::SceneRenderer>(
-            *runtime, backend == 0 ? shader::Target::Dxil : shader::Target::Spirv, project,
-            shaders);
+            *runtime, backend == 0 ? shader::Target::Dxil : shader::Target::Spirv, project, shaders,
+            sceneId);
         initialCamera = scene->Document().Get(scene->Document().activeCamera).transform;
         swapchain = runtime->CreateSwapchain({child, GetModuleHandleW(nullptr)}, 1, 1, vsync);
         options.pipeline = renderer::PipelineType::Deferred;
@@ -208,6 +213,18 @@ struct RenderState
         catch (...)
         {
         }
+    }
+    void RecreateSwapchain(bool vsync)
+    {
+        runtime->WaitIdle();
+        profiles = {};
+        observations = {};
+        capturedPlan.reset();
+        swapchain.reset();
+        swapchain = runtime->CreateSwapchain({child, GetModuleHandleW(nullptr)}, 1, 1, vsync);
+        completions = {};
+        initialized.clear();
+        stats.width = stats.height = 0;
     }
     void RetireObservation(size_t slot)
     {
@@ -386,6 +403,18 @@ struct RenderState
             const auto memory = runtime->GetMemoryStats();
             const auto cpu = rhi::Difference(runtime->GetCpuProfile(), cpuBefore);
             observation.data = {
+                {"cpuDetail", result.cpuDiagnostics
+                                  ? nlohmann::json{{"asset", result.assetUpdateNs},
+                                                   {"extract", result.sceneExtractNs},
+                                                   {"environment", result.environmentUpdateNs},
+                                                   {"pipelineBuild", result.pipelineBuildNs},
+                                                   {"material", result.materialPrepareNs},
+                                                   {"other", result.scenePrepareNs -
+                                                                 result.assetUpdateNs -
+                                                                 result.sceneExtractNs -
+                                                                 result.environmentUpdateNs -
+                                                                 result.pipelineBuildNs}}
+                                  : nlohmann::json(nullptr)},
                 {"candidates", snapshot.allInstances.size()},
                 {"cpuVisible", snapshot.cpuVisibilityKnown
                                    ? nlohmann::json(snapshot.instances.size())
@@ -436,7 +465,7 @@ struct RenderState
         stats.present_ns = ElapsedNs(start);
         ++stats.frames;
         stats.config_revision = configRevision;
-        stats.pipeline = static_cast<uint32_t>(options.pipeline);
+        stats.pipeline = pipelineSelection;
         stats.native_bytes = runtime->GetMemoryStats().used;
         stats.peak_bytes = runtime->GetMemoryStats().highWater;
         stats.tick_ns = ElapsedNs(tickStart);
@@ -508,8 +537,13 @@ struct Session
     editor::SnapshotStore snapshots;
     rl_viewport_config configuration{}, defaults{};
     rl_viewport_config_state configurationState{sizeof(rl_viewport_config_state), 1};
+    std::shared_ptr<const renderer::ProjectSettings> requestedProjectSettings,
+        appliedProjectSettings;
+    rl_project_settings_state projectSettingsState{};
     std::string configurationError, capabilities;
-    std::array<std::string, 4> pipelineErrors;
+    std::vector<std::string> pipelineErrors;
+    std::vector<std::string> pipelineIds{"renderlab.forward", "renderlab.deferred",
+                                         "renderlab.raytracing", "renderlab.pathtracing"};
     std::string error;
     std::string pendingLogs;
     scene::Transform camera;
@@ -593,7 +627,8 @@ struct Session
     }
     Session(uint64_t id, HWND parent, uint32_t backend, bool validation, bool profiling,
             uint32_t targetFps, bool continuous, const std::filesystem::path& project,
-            const std::filesystem::path& shaders, const std::filesystem::path& log)
+            const std::filesystem::path& shaders, const std::filesystem::path& log,
+            std::string sceneId)
         : identity(id), logger(log)
     {
         logger.EnableMirror();
@@ -615,27 +650,33 @@ struct Session
         if (!child.value)
             throw std::runtime_error("Embedded viewport child creation failed");
         worker = std::thread(
-            [this, backend, validation, profiling, project, shaders, targetFps, continuous]
+            [this, backend, validation, profiling, project, shaders, targetFps, continuous, sceneId]
             {
                 std::unique_ptr<RenderState> state;
                 try
                 {
                     NativeHandle timer{CreateWaitableTimerExW(
                         nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)};
-                    state =
-                        std::make_unique<RenderState>(child.value, backend, validation, profiling,
-                                                      project, shaders, logger, targetFps != 0);
+                    state = std::make_unique<RenderState>(child.value, backend, validation,
+                                                          profiling, project, shaders, logger,
+                                                          targetFps != 0, sceneId);
                     auto& render = *state;
-                    std::array<std::string, 4> failures;
-                    for (uint32_t p = 1; p <= 4; ++p)
+                    std::vector<std::string> ids{"renderlab.forward", "renderlab.deferred",
+                                                 "renderlab.raytracing", "renderlab.pathtracing"};
+                    const auto projectIds = render.scene->ProjectPipelines();
+                    ids.insert(ids.end(), projectIds.begin(), projectIds.end());
+                    std::vector<std::string> failures(ids.size());
+                    for (size_t p = 0; p < ids.size(); ++p)
                     {
                         try
                         {
-                            render.scene->ValidatePipeline(static_cast<renderer::PipelineType>(p));
+                            renderer::SceneRenderOptions candidate;
+                            render.scene->SelectPipeline(ids[p], candidate);
+                            render.scene->ValidateOptions(candidate);
                         }
                         catch (const std::exception& failure)
                         {
-                            failures[p - 1] = failure.what();
+                            failures[p] = failure.what();
                         }
                     }
                     scene::Extractor configExtractor;
@@ -643,8 +684,17 @@ struct Session
                                                                         render.scene->Models());
                     auto activeConfig =
                         editor::DefaultConfig(sourceSnapshot, targetFps, continuous, profiling);
+                    auto defaultConfig = activeConfig;
+                    const auto defaultId = render.scene->ProjectDefaultPipeline();
+                    if (!defaultId.empty())
+                    {
+                        const auto found = std::ranges::find(ids, defaultId);
+                        if (found == ids.end())
+                            throw std::logic_error("Project default pipeline is not registered");
+                        defaultConfig.pipeline = static_cast<uint32_t>(found - ids.begin() + 1);
+                    }
                     nlohmann::json capabilityData{
-                        {"schemaVersion", 1},
+                        {"schemaVersion", 2},
                         {"backend", backend == 0 ? "dx12" : "vulkan"},
                         {"adapter", render.device->GetReport()
                                         .adapters.at(render.device->GetReport().selectedAdapter)
@@ -655,11 +705,11 @@ struct Session
                         {"textureCapacity", renderer::IndexedTextureCapacity},
                         {"pipelines", nlohmann::json::array()},
                         {"submissions", nlohmann::json::array()}};
-                    for (uint32_t p = 1; p <= 4; ++p)
-                        capabilityData["pipelines"].push_back(
-                            {{"value", p},
-                             {"available", failures[p - 1].empty()},
-                             {"reason", failures[p - 1]}});
+                    for (size_t p = 0; p < ids.size(); ++p)
+                        capabilityData["pipelines"].push_back({{"value", p + 1},
+                                                               {"id", ids[p]},
+                                                               {"available", failures[p].empty()},
+                                                               {"reason", failures[p]}});
                     for (uint32_t mode = 0; mode < 4; ++mode)
                     {
                         std::string reason;
@@ -681,8 +731,9 @@ struct Session
                     {
                         std::lock_guard lock(mutex);
                         pipelineErrors = std::move(failures);
-                        defaults = activeConfig;
-                        configuration = defaults;
+                        pipelineIds = ids;
+                        defaults = defaultConfig;
+                        configuration = activeConfig;
                         configuration.pipeline = pipeline;
                         configuration.exposure = exposure;
                         configuration.request_id = revision;
@@ -701,17 +752,22 @@ struct Session
                     auto period =
                         std::chrono::nanoseconds(targetFps ? 1'000'000'000 / targetFps : 0);
                     auto deadline = previous;
+                    auto nextShaderPoll = previous;
                     auto dimensionsChanged = previous;
                     uint32_t pendingWidth = 0, pendingHeight = 0;
                     uint64_t painted = 0;
                     bool dirty = true, wasPaused = true;
                     float pendingYaw = 0, pendingPitch = 0;
                     std::optional<Clock::time_point> previousCompleted;
+                    std::optional<rl_viewport_config> lastApplied;
+                    std::shared_ptr<const renderer::ProjectSettings> lastAppliedProjectSettings;
+                    uint64_t activeProjectSettingsId = 0, lastAppliedProjectSettingsId = 0;
                     while (true)
                     {
-                        const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                   deadline - Clock::now())
-                                                   .count();
+                        const auto remaining =
+                            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::min(deadline, nextShaderPoll) - Clock::now())
+                                .count();
                         if (remaining > 0)
                         {
                             LARGE_INTEGER due{};
@@ -725,6 +781,8 @@ struct Session
                         InputSnapshot snapshot;
                         uint32_t selected;
                         rl_viewport_config selectedConfig;
+                        std::shared_ptr<const renderer::ProjectSettings> selectedProjectSettings;
+                        uint64_t selectedProjectSettingsId;
                         uint64_t selectedRevision, selectedResets, selectedSteps;
                         uint64_t selectedSnapshot;
                         {
@@ -742,6 +800,8 @@ struct Session
                             }
                             input.yaw = input.pitch = 0;
                             selectedConfig = configuration;
+                            selectedProjectSettings = requestedProjectSettings;
+                            selectedProjectSettingsId = projectSettingsState.requested_id;
                             selectedRevision = configuration.request_id;
                             selectedResets = resets;
                             selectedSteps = steps;
@@ -754,6 +814,11 @@ struct Session
                                 editor::ValidateConfig(selectedConfig);
                                 auto nextOptions =
                                     editor::RenderOptions(selectedConfig, sourceSnapshot.light);
+                                nextOptions.projectSettings = selectedProjectSettings;
+                                if (selectedConfig.pipeline > ids.size())
+                                    throw std::invalid_argument("Unknown pipeline selection");
+                                render.scene->SelectPipeline(ids[selectedConfig.pipeline - 1],
+                                                             nextOptions);
                                 render.scene->ValidateOptions(nextOptions);
                                 if ((activeConfig.target_fps == 0) !=
                                     (selectedConfig.target_fps == 0))
@@ -789,6 +854,8 @@ struct Session
                                     render.stats.width = render.stats.height = 0;
                                 }
                                 render.options = std::move(nextOptions);
+                                activeProjectSettingsId = selectedProjectSettingsId;
+                                render.pipelineSelection = selectedConfig.pipeline;
                                 render.cameraSpeed = selectedConfig.camera_speed;
                                 render.configRevision = selectedRevision;
                                 render.stats.profiling_enabled = selectedConfig.profiling;
@@ -815,6 +882,8 @@ struct Session
                                                          selectedRevision, failure.what()));
                                 std::lock_guard lock(mutex);
                                 configurationState.rejected_id = selectedRevision;
+                                if (selectedProjectSettingsId != lastAppliedProjectSettingsId)
+                                    projectSettingsState.rejected_id = selectedProjectSettingsId;
                                 configurationError = failure.what();
                                 if (configuration.request_id == selectedRevision)
                                     configurationState.status = 3;
@@ -834,6 +903,16 @@ struct Session
                             dirty = true;
                         }
                         const auto now = Clock::now();
+                        if (now >= nextShaderPoll)
+                        {
+                            nextShaderPoll = now + std::chrono::milliseconds(250);
+                            if (!render.options.projectPipeline.empty() &&
+                                render.scene->PollProjectShaders(render.options.projectPipeline))
+                                dirty = true;
+                            for (const auto& diagnostic :
+                                 render.scene->TakeProjectShaderDiagnostics())
+                                logger.Write(LogLevel::Warning, diagnostic);
+                        }
                         if (painted != snapshot.paints)
                         {
                             painted = snapshot.paints;
@@ -869,10 +948,14 @@ struct Session
                             (std::ranges::any_of(snapshot.keys, [](bool down) { return down; }) ||
                              pendingYaw != 0 || pendingPitch != 0);
                         const bool accumulating =
-                            ((selected == 3 && (activeConfig.flags & 3) == 3) || selected == 4) &&
+                            ((render.options.pipeline == renderer::PipelineType::RayTracing &&
+                              (activeConfig.flags & 3) == 3) ||
+                             render.options.pipeline == renderer::PipelineType::PathTracing) &&
                             render.stats.reflection_samples < renderer::MaxReflectionSamples;
                         const bool needsFrame =
-                            dirty || moving || accumulating || activeConfig.continuous || stepping;
+                            dirty || moving || accumulating || activeConfig.continuous ||
+                            stepping ||
+                            render.scene->ProjectPipelineContinuous(render.options.projectPipeline);
                         const auto dt = std::clamp(
                             std::chrono::duration<float>(now - previous).count(), 0.f, .1f);
                         const bool draw =
@@ -883,7 +966,54 @@ struct Session
                             snapshot.pitch = pendingPitch;
                             pendingYaw = pendingPitch = 0;
                             const auto before = render.stats.frames;
-                            render.Tick(dt, snapshot);
+                            try
+                            {
+                                render.Tick(dt, snapshot);
+                            }
+                            catch (const renderer::ProjectPipelineError& failure)
+                            {
+                                if (!lastApplied ||
+                                    lastApplied->request_id == activeConfig.request_id)
+                                    throw;
+                                const auto rejected = activeConfig.request_id;
+                                logger.Write(LogLevel::Warning,
+                                             std::format("Configuration {} rejected: {}", rejected,
+                                                         failure.what()));
+                                render.RecreateSwapchain(lastApplied->target_fps != 0);
+                                auto restored =
+                                    editor::RenderOptions(*lastApplied, sourceSnapshot.light);
+                                restored.projectSettings = lastAppliedProjectSettings;
+                                render.scene->SelectPipeline(ids.at(lastApplied->pipeline - 1),
+                                                             restored);
+                                render.scene->ValidateOptions(restored);
+                                render.options = std::move(restored);
+                                if (activeProjectSettingsId != lastAppliedProjectSettingsId)
+                                {
+                                    std::lock_guard lock(mutex);
+                                    projectSettingsState.rejected_id = activeProjectSettingsId;
+                                }
+                                activeProjectSettingsId = lastAppliedProjectSettingsId;
+                                render.pipelineSelection = lastApplied->pipeline;
+                                render.cameraSpeed = lastApplied->camera_speed;
+                                render.configRevision = lastApplied->request_id;
+                                render.stats.profiling_enabled = lastApplied->profiling;
+                                activeConfig = *lastApplied;
+                                period = std::chrono::nanoseconds(activeConfig.target_fps
+                                                                      ? 1'000'000'000 /
+                                                                            activeConfig.target_fps
+                                                                      : 0);
+                                deadline = Clock::now();
+                                dirty = true;
+                                previousCompleted.reset();
+                                {
+                                    std::lock_guard lock(mutex);
+                                    configurationState.rejected_id = rejected;
+                                    configurationError = failure.what();
+                                    if (configuration.request_id == rejected)
+                                        configurationState.status = 3;
+                                }
+                                continue;
+                            }
                             previous = now;
                             if (render.stats.frames != before)
                             {
@@ -970,7 +1100,9 @@ struct Session
                                     {"sessionGeneration", identity},
                                     {"frameId", render.stats.frames},
                                     {"configRevision", render.stats.config_revision},
-                                    {"configuration", ConfigurationJson(activeConfig)},
+                                    {"configuration",
+                                     ConfigurationJson(activeConfig,
+                                                       ids.at(activeConfig.pipeline - 1))},
                                     {"topologyRevision", topologyRevision},
                                     {"backend", backend == 0 ? "dx12" : "vulkan"},
                                     {"project", platform::WideToUtf8(project.wstring())},
@@ -1012,6 +1144,11 @@ struct Session
                             stats = render.stats;
                             if (framePublished)
                             {
+                                lastApplied = activeConfig;
+                                lastAppliedProjectSettings = render.options.projectSettings;
+                                appliedProjectSettings = lastAppliedProjectSettings;
+                                lastAppliedProjectSettingsId = activeProjectSettingsId;
+                                projectSettingsState.applied_id = lastAppliedProjectSettingsId;
                                 configurationState.applied = activeConfig;
                                 configurationState.applied_id = activeConfig.request_id;
                                 if (configurationState.requested_id == activeConfig.request_id)
@@ -1100,6 +1237,8 @@ struct Session
     {
         std::lock_guard lock(mutex);
         CheckError();
+        Require(selected && selected <= (ready ? pipelineIds.size() : 4),
+                "Unknown pipeline selection");
         if (ready && !pipelineErrors[selected - 1].empty())
             throw std::runtime_error(pipelineErrors[selected - 1]);
         pipeline = selected;
@@ -1112,7 +1251,11 @@ struct Session
                 configurationState.superseded_id = configuration.request_id;
             if (configurationState.status == 3 &&
                 configurationState.applied.size == sizeof(rl_viewport_config))
+            {
                 configuration = configurationState.applied;
+                requestedProjectSettings = appliedProjectSettings;
+                projectSettingsState.requested_id = projectSettingsState.applied_id;
+            }
             configuration.pipeline = selected;
             if (selected == 4)
             {
@@ -1202,11 +1345,51 @@ Session& Find(rl_viewport_handle handle)
         throw Failure(RL_WRONG_THREAD, "Viewport call must run on its creating UI thread");
     return session;
 }
-template <class F> rl_status Guard(F&& operation)
+void SubmitConfiguration(Session& session, const rl_viewport_config& config,
+                         std::optional<std::shared_ptr<const renderer::ProjectSettings>> settings)
 {
     try
     {
-        std::lock_guard lock(sessionsMutex);
+        editor::ValidateConfig(config);
+    }
+    catch (const std::invalid_argument& failure)
+    {
+        throw Failure(RL_INVALID_ARGUMENT, failure.what());
+    }
+    std::lock_guard lock(session.mutex);
+    session.CheckError();
+    Require(session.ready && !session.closing, "Viewport configuration is not ready");
+    Require(config.pipeline <= session.pipelineIds.size(), "Unknown pipeline selection");
+    Require(config.request_id > session.revision, "Configuration request ID must increase");
+    if (session.configurationState.status == 1)
+        session.configurationState.superseded_id = session.configuration.request_id;
+    if (settings)
+    {
+        session.requestedProjectSettings = std::move(*settings);
+        session.projectSettingsState.requested_id = config.request_id;
+    }
+    else if (session.configurationState.status == 3)
+    {
+        session.requestedProjectSettings = session.appliedProjectSettings;
+        session.projectSettingsState.requested_id = session.projectSettingsState.applied_id;
+    }
+    session.configuration = config;
+    session.revision = config.request_id;
+    session.pipeline = config.pipeline;
+    session.exposure = config.exposure;
+    session.configurationState.requested = config;
+    session.configurationState.requested_id = config.request_id;
+    session.configurationState.status = 1;
+    session.configurationError.clear();
+    SetEvent(session.wake.value);
+}
+template <class F> rl_status Guard(F&& operation, bool lockSessions = true)
+{
+    try
+    {
+        std::unique_lock lock(sessionsMutex, std::defer_lock);
+        if (lockSessions)
+            lock.lock();
         operation();
         lastError.clear();
         return RL_OK;
@@ -1231,7 +1414,37 @@ template <class F> rl_status Guard(F&& operation)
 
 uint32_t RENDERLAB_EDITOR_CALL rl_editor_abi_version()
 {
-    return 11;
+    return 15;
+}
+rl_status RENDERLAB_EDITOR_CALL rl_project_scenes(const char* projectPath, const char* shaders,
+                                                  char* output, uint32_t capacity,
+                                                  uint32_t* required)
+{
+    return Guard(
+        [&]
+        {
+            Require(projectPath && shaders && required, "Invalid scene catalog arguments");
+            const auto project = renderlab::project::Project::Open(
+                platform::Utf8ToWide(projectPath), platform::Utf8ToWide(shaders));
+            const assets::Database database(project);
+            nlohmann::json scenes = nlohmann::json::array();
+            for (const auto& entry : database.Scenes())
+                scenes.push_back(
+                    {{"id", entry.id},
+                     {"path",
+                      platform::WideToUtf8(
+                          entry.path.lexically_relative(project.assets).generic_wstring())}});
+            const auto json = nlohmann::json{{"version", 1},
+                                             {"startScene", project.startScene},
+                                             {"scenes", std::move(scenes)}}
+                                  .dump();
+            Require(json.size() < 4 * 1024 * 1024, "Scene catalog exceeds budget");
+            *required = static_cast<uint32_t>(json.size() + 1);
+            if (!output || capacity < *required)
+                throw Failure(RL_BUFFER_TOO_SMALL, "Scene catalog buffer is too small");
+            std::memcpy(output, json.c_str(), *required);
+        },
+        false);
 }
 rl_status RENDERLAB_EDITOR_CALL rl_viewport_request_snapshot(rl_viewport_handle handle)
 {
@@ -1306,31 +1519,27 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_configure_v2(rl_viewport_handle hand
         [&]
         {
             Require(config != nullptr, "Configuration input is null");
+            SubmitConfiguration(Find(handle), *config, std::nullopt);
+        });
+}
+rl_status RENDERLAB_EDITOR_CALL rl_viewport_configure_project_v1(rl_viewport_handle handle,
+                                                                 const rl_viewport_config* config,
+                                                                 const char* json, uint32_t length)
+{
+    return Guard(
+        [&]
+        {
+            Require(config && json && length && length <= 65536, "Invalid project settings input");
+            std::shared_ptr<const renderer::ProjectSettings> settings;
             try
             {
-                editor::ValidateConfig(*config);
+                settings = renderer::JsonProjectSettingsSource(std::string(json, length)).Load();
             }
-            catch (const std::invalid_argument& failure)
+            catch (const std::exception& failure)
             {
                 throw Failure(RL_INVALID_ARGUMENT, failure.what());
             }
-            auto& session = Find(handle);
-            std::lock_guard lock(session.mutex);
-            session.CheckError();
-            Require(session.ready && !session.closing, "Viewport configuration is not ready");
-            Require(config->request_id > session.revision,
-                    "Configuration request ID must increase");
-            if (session.configurationState.status == 1)
-                session.configurationState.superseded_id = session.configuration.request_id;
-            session.configuration = *config;
-            session.revision = config->request_id;
-            session.pipeline = config->pipeline;
-            session.exposure = config->exposure;
-            session.configurationState.requested = *config;
-            session.configurationState.requested_id = config->request_id;
-            session.configurationState.status = 1;
-            session.configurationError.clear();
-            SetEvent(session.wake.value);
+            SubmitConfiguration(Find(handle), *config, std::move(settings));
         });
 }
 rl_status RENDERLAB_EDITOR_CALL rl_viewport_get_config(rl_viewport_handle handle,
@@ -1346,6 +1555,19 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_get_config(rl_viewport_handle handle
             session.CheckError();
             *state = session.configurationState;
             *defaults = session.defaults;
+        });
+}
+rl_status RENDERLAB_EDITOR_CALL
+rl_viewport_get_project_settings_state(rl_viewport_handle handle, rl_project_settings_state* state)
+{
+    return Guard(
+        [&]
+        {
+            Require(state != nullptr, "Project settings state output is null");
+            auto& session = Find(handle);
+            std::lock_guard lock(session.mutex);
+            session.CheckError();
+            *state = session.projectSettingsState;
         });
 }
 rl_status RENDERLAB_EDITOR_CALL rl_viewport_config_text(rl_viewport_handle handle, uint32_t kind,
@@ -1460,6 +1682,16 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_create(void* parent, uint32_t backen
                                                    const char* log, rl_viewport_handle* handle,
                                                    void** child)
 {
+    return rl_viewport_create_v2(parent, backend, validation, profiling, targetFps, continuous,
+                                 project, shaders, log, nullptr, handle, child);
+}
+rl_status RENDERLAB_EDITOR_CALL rl_viewport_create_v2(void* parent, uint32_t backend,
+                                                      uint32_t validation, uint32_t profiling,
+                                                      uint32_t targetFps, uint32_t continuous,
+                                                      const char* project, const char* shaders,
+                                                      const char* log, const char* sceneId,
+                                                      rl_viewport_handle* handle, void** child)
+{
     if (handle)
         *handle = 0;
     if (child)
@@ -1471,6 +1703,7 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_create(void* parent, uint32_t backen
                         validation <= 1 && profiling <= 1 && targetFps <= 240 && continuous <= 1 &&
                         project && shaders && log && handle && child,
                     "Invalid viewport creation arguments");
+            Require(!sceneId || renderlab::project::ValidId(sceneId), "Invalid scene asset ID");
             Require(GetWindowThreadProcessId(static_cast<HWND>(parent), nullptr) ==
                         GetCurrentThreadId(),
                     "Native parent must belong to the creating UI thread");
@@ -1481,7 +1714,8 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_create(void* parent, uint32_t backen
                         (uint64_t(sessions[i].generation) << 32) | (i + 1),
                         static_cast<HWND>(parent), backend, validation != 0, profiling != 0,
                         targetFps, continuous != 0, platform::Utf8ToWide(project),
-                        platform::Utf8ToWide(shaders), platform::Utf8ToWide(log));
+                        platform::Utf8ToWide(shaders), platform::Utf8ToWide(log),
+                        sceneId ? sceneId : "");
                     *handle = (uint64_t(sessions[i].generation) << 32) | (i + 1);
                     *child = session->child.value;
                     sessions[i].session = std::move(session);
@@ -1505,8 +1739,8 @@ rl_status RENDERLAB_EDITOR_CALL rl_viewport_configure(rl_viewport_handle handle,
     return Guard(
         [&]
         {
-            Require(pipeline >= 1 && pipeline <= 4 && std::isfinite(exposure) && exposure >= -10 &&
-                        exposure <= 10 && reset <= 1,
+            Require(pipeline >= 1 && std::isfinite(exposure) && exposure >= -10 && exposure <= 10 &&
+                        reset <= 1,
                     "Invalid viewport settings");
             auto& session = Find(handle);
             session.Configure(pipeline, exposure, reset != 0);

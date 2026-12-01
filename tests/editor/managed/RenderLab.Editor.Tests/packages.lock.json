@@ -38,6 +38,31 @@
           "Microsoft.Testing.Platform.MSBuild": "1.5.3"
         }
       },
+      "AutoSettingUI.Avalonia12": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "EmNjUnzZnOdyOpCifASL52QHdxpPOazpdYooS8JCieXXpBcju54EhU8n1DwpGpYD2GVGfwGEccvrYnUbLI0j9A==",
+        "dependencies": {
+          "AutoSettingUI.Core": "2.0.1",
+          "AutoSettingUI.Extension.Shared": "2.0.1",
+          "Avalonia": "12.0.5",
+          "Avalonia.Controls.ColorPicker": "12.0.5",
+          "Avalonia.Themes.Fluent": "12.0.5"
+        }
+      },
+      "AutoSettingUI.Core": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "KL0xo7przuUDX6g4ryGjEpdcYhmmuMAPERQ64E2MNXwMwQPhufi86Ps+7s4nsyeHcuste56yFCJeOTG1gR+D7w=="
+      },
+      "AutoSettingUI.Extension.Shared": {
+        "type": "Transitive",
+        "resolved": "2.0.1",
+        "contentHash": "7GpQy/g+1YxzIvToMtvFIRSqtC3xstUMsPyJcM4UK0H/5Ik2I+dR1EZjwzIRLQ/s9w64pTXQ/fFliGEJ3dqwYw==",
+        "dependencies": {
+          "AutoSettingUI.Core": "2.0.1"
+        }
+      },
       "Avalonia": {
         "type": "Transitive",
         "resolved": "12.0.5",
@@ -57,6 +82,15 @@
         "type": "Transitive",
         "resolved": "11.3.2",
         "contentHash": "qHDToxto1e3hci5YqbG9n0Ty8mlp3zBUN5wT66wKqaDVzXyQ0do3EnRILd4Ke9jpvsktaPpgE0YjEk7hornryQ=="
+      },
+      "Avalonia.Controls.ColorPicker": {
+        "type": "Transitive",
+        "resolved": "12.0.5",
+        "contentHash": "EmYXjNZq5wevvvvbLTNvnDBnZfQ6YuFBPOwDc6IXMFFIFLY4WAfpi3Dr94/qmt55shDcMceogaUiNy0yyLf5NQ==",
+        "dependencies": {
+          "Avalonia": "12.0.5",
+          "Avalonia.Remote.Protocol": "12.0.5"
+        }
       },
       "Avalonia.Desktop": {
         "type": "Transitive",
@@ -487,6 +521,7 @@
       "renderlab.editor": {
         "type": "Project",
         "dependencies": {
+          "AutoSettingUI.Avalonia12": "[2.0.1, )",
           "Avalonia": "[12.0.5, )",
           "Avalonia.Desktop": "[12.0.5, )",
           "Avalonia.Fonts.Inter": "[12.0.5, )",
@@ -497,9 +532,20 @@
           "Dock.Avalonia.Themes.Fluent": "[12.0.0.2, )",
           "Dock.Model.Mvvm": "[12.0.0.2, )",
           "Microsoft.Extensions.DependencyInjection": "[10.0.0, )",
+          "RenderLab.Project": "[1.0.0, )",
           "Serilog": "[4.2.0, )",
           "Serilog.Extensions.Logging": "[9.0.0, )",
           "Serilog.Sinks.File": "[7.0.0, )"
+        }
+      },
+      "renderlab.project": {
+        "type": "Project"
+      },
+      "renderlab.project.fixture": {
+        "type": "Project",
+        "dependencies": {
+          "AutoSettingUI.Avalonia12": "[2.0.1, )",
+          "RenderLab.Project": "[1.0.0, )"
         }
       }
     }

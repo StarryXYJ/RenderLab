@@ -14,7 +14,7 @@ Profiler 将真实完成帧投影为 CPU Tick/GPU Pass sum/Draw/Indirect/Batch/N
 
 在给定项目与固定场景上，提供 Unity 风格的可停靠渲染实验工作台：观察画面、调整运行配置、查看真实 Render Graph、定位 CPU/GPU 成本。沿用现有 Avalonia、CommunityToolkit.Mvvm、DI 与进程内 C++ Renderer。
 
-- 启动时或通过 File 菜单选择项目；显示项目名称。允许导航相机与临时光照覆盖，不增删对象、不修改 Transform/材质/资源引用，不直接切换或编辑场景文件。
+- 启动时或通过 File 菜单选择项目，通过 Scene / Open Scene 选择该项目资源目录内的场景，工具栏显示项目和场景名称。允许导航相机与临时光照覆盖，不增删对象、不修改 Transform/材质/资源引用，也不编辑场景文件。
 - 配置属于本次运行的覆盖层。Reset 恢复载入值；可保存本机工作台预设，不写回 Scene、Material 或 ProjectSettings。Library/Shader 缓存仍可正常生成，不把缓存写入误判为资产修改。
 - Dock 包括 Scene、Render Settings、Render Graph、Profiler、Log；默认只显示 Scene 与 Render Settings，其余从顶部 Window 菜单按需打开。没有占位 Hierarchy、Project 或材质 Inspector。
 - 单个活动原生视口与一套 Runtime；普通面板可浮动。Scene 浮动通过销毁/重建宿主实现，不承诺活跃 Swapchain 原地跨父窗口迁移。
@@ -26,7 +26,7 @@ File / Open Project 选择 `.rlproject`，Recent Projects 列出最多十个成�
 
 应用级窗口、日志与最近项目独立于项目 scope；每个项目 scope 拥有其项目选项、视口服务及相关 ViewModel。切换先检查文件扩展名和基本 JSON，再保存旧布局、停止视口并释放旧 scope，创建新 scope 并等待首帧。新项目加载失败时尝试重开旧项目；重开也失败时保留 File 菜单以便选择其他项目。关闭窗口会取消等待；现有同步原生关闭仍可能等待 GPU。切换保留当前 API/Validation，场景相机及临时配置重新从新项目初始化。Scene 面板会显示以确认首帧。项目布局和预设仍保存在各项目旁的 UserSettings，不写源场景。新 scope 不保留旧项目 Graph/Profiler 快照；各原生会话日志文件名隔离。
 
-当前未实现项目或场景编辑及未保存状态；未来加入编辑事务时，切换前须先处理保存、放弃和取消。切换只能打开项目的启动场景，不提供独立的场景文件浏览。
+Scene / Open Scene 列出 Asset Database 索引的 `.scene` 与相对路径，选择后重建项目 scope 和视口，首帧提交成功才记录场景 ID；失败尝试重开前一个场景，二次失败保留 File 菜单。场景切换保留当前 API/Validation 和已保存的管线/帧率，其他临时覆盖与相机从目标场景重新初始化。上次场景已删除时回到 `startScene`；场景仍存在但加载失败时也尝试默认场景，并记录日志。默认场景也失败则显示失败状态或错误，不将失败选择记为成功。当前未实现项目或场景编辑及未保存状态；未来加入编辑事务时，切换前须先处理保存、放弃和取消。
 
 ## 参考与依赖选择
 
@@ -68,11 +68,13 @@ File / Open Project 选择 `.rlproject`，Recent Projects 列出最多十个成�
 
 支持拖动停靠、标签合并、拆分、面板最大化、浮动和关闭恢复。顶部 Window 菜单列出 Scene、Render Settings、Render Graph、Profiler、Log，显示打开状态；已打开时激活/定位原面板，隐藏时重新显示，同一面板 ID 不重复创建多个实例。Render Graph、Profiler、Log 首次打开默认停靠在 Scene 下方的标签区，不挤占右侧设置面板；可自行拆分并列或浮动。
 
-Layout 菜单提供 Default（只显示 Scene/Render Settings）、Diagnostics（同时打开 Graph、Profiler、Log，Graph 与 Profiler 可并列）与恢复上次布局。首次启动、重置默认或布局损坏恢复都采用两面板布局；正常重启恢复用户最后保存的面板可见性、位置和比例。布局与设置保存到项目 `UserSettings/Editor/`，写入失败时保留内存配置并报告；不改变项目源数据。
+Layout 菜单提供 Default（只显示 Scene/Render Settings）、Diagnostics（同时打开 Graph、Profiler、Log，Graph 与 Profiler 可并列）与恢复上次布局。首次启动、重置默认或布局损坏恢复都采用两面板布局；正常重启恢复用户最后保存的面板可见性、位置和比例。布局与设置保存到项目 `UserSettings/Editor/<项目 ID>/`，同目录下的不同项目互不覆盖；不改变项目源数据。没有项目专属布局时可读取旧的 `UserSettings/Editor/layout.json`，保存写入新目录。手动加载预设时新目录无预设则读取旧目录中的预设，不自动迁移或删除旧文件。
+
+普通运行在用户请求成功应用后，将内置或项目管线的稳定 ID、目标帧率与成功显示的场景 ID 保存为项目专属的 `session.json`；下次打开该项目时恢复。显式 `--pipeline` 和 `--target-fps` 分别覆盖对应的已保存值；已保存管线不再存在时回到项目默认管线并记录日志。Pending、被替代或拒绝的请求不写入；文件损坏、版本不支持或写入失败记录日志，已有文件不会因读取失败而立即覆盖。自检、隔离、基准和 soak 不读写这份个人设置。手动 Save/Load preset 使用独立的完整预设文件，新预设保存稳定 ID；旧的内置管线编号预设仍可加载。
 
 面板关闭不等同于暂停场景。Graph 关闭后停止该面板的快照订阅/自动刷新，Profiler 关闭后停止图表发布；显式采样请求或已开启的 Profiling 配置按其独立状态继续，关闭 Dock 不静默修改渲染设置。Log 关闭后停止列表更新，后台日志记录与有界缓存继续，重新打开可查看缓存内的既有消息。
 
-Scene 的工具栏、浮动标题和状态信息位于原生像素区域外。子 HWND 存在 airspace 限制，Dock 拖放提示与菜单不能假设能覆盖它。Scene 拖移、Dock 全局拖放提示可能覆盖视口时，暂停并隐藏原生子窗口，完成或取消后恢复；若布局导致 NativeControlHost 分离/换父窗口，则先停渲染并退休 GPU，再销毁/重建 Session。禁止直接给活动交换链做 SetParent。普通面板拖动不需要重建设备，但可能需要临时隐藏视口。
+Scene 的工具栏、浮动标题和状态信息位于原生像素区域外。子 HWND 存在 airspace 限制，Dock 拖放提示与菜单不能假设能覆盖它。Scene 拖移、Dock 全局拖放提示可能覆盖视口时，暂停并隐藏原生子窗口，保留 Avalonia 的停靠区域，完成或取消后恢复；若布局导致 NativeControlHost 分离/换父窗口，则先停渲染并退休 GPU，再销毁/重建 Session。禁止直接给活动交换链做 SetParent。普通面板拖动不需要重建设备，但可能需要临时隐藏视口。
 
 布局保存不包含 HWND、Session Handle、GPU 资源、性能历史或设备能力快照。未知面板 ID 被跳过；版本不支持、损坏 JSON 或无可用主区时恢复默认布局并记录原因。浮窗坐标按当前显示器工作区校正，处理显示器移除与 DPI 变化；不恢复到屏幕外。
 
@@ -151,6 +153,9 @@ flowchart LR
 
 ## Profiler Dock
 
+Profiler 的 GPU Pass、CPU 和 Frame details 使用三个折叠区，共用外层纵向滚动；表格过宽时由外层视图横向滚动。CPU detail recording 默认关闭，与 GPU timing 独立；关闭时不读取新增的详细 CPU 时钟，基础帧计时仍保留。开启后每个已捕获快照记录资源更新、场景提取、环境更新、内置及项目管线建图、其他场景准备的 owner-thread 墙钟时间。另报告材质 Validate/Prepare 调用的累计墙钟时间，它是其他区间的子集；其他区间还包含绘制准备和其他工作。显示当前选中帧与当前配置下有界快照历史的均值；快照采样频率不等于每帧，数值不是函数调用树。导出的帧 JSON 保留同一帧的详细数据。关闭面板不会自动关闭采集开关。
+
+
 从 Window 菜单打开后，概览显示帧时间曲线、CPU 分段与绘制统计；选中完成帧后联动 Graph 的相同源帧/拓扑。提供 Live、Freeze、采样清空、连续采样模式与导出。所有未知、未开启、超出计时上限或尚未完成的数值显示 N/A/Pending，而不是 0。
 
 | 指标 | 定义与来源 |
@@ -206,7 +211,7 @@ flowchart TD
 
 保持单个托管应用项目。增加具体 Workbench ViewModel、DockFactory 与 RenderSettings/RenderGraph/Profiler/Log ViewModel；将图表或图绘制封装为控件。Dock Document 的 Context 保存稳定面板身份与 View 工厂，每个 presenter 新建控件，服务和模型共享；布局仅保存白名单值，不序列化控件、工厂或服务。Serilog 的文件/内存 sinks 在应用入口装配，Log ViewModel 只展示有界事件投影。NativeViewportService 继续负责 Session 生命周期，具体快照模型与统计窗口可分文件，不引入插件总线或另一份 GPU Scene。
 
-配置桥接已随同 DLL/托管程序集升至 v10，不兼容旧布局时启动明确拒绝；Stats 为 256 字节，Config/ConfigState 为带 size/version 的 112/272 字节定宽 POD。能力说明使用 schemaVersion=1 的 UTF-8 JSON。后续可变 Graph 快照/导出也使用有版本的 UTF-8 JSON，不能每帧把完整图序列化并跨边界。
+配置桥接已随同 DLL/托管程序集升至 v14，不兼容版本时启动明确拒绝；Stats 为 256 字节，Config/ConfigState 为带 size/version 的 112/272 字节定宽 POD。能力说明使用 schemaVersion=2 的 UTF-8 JSON，项目管线的编号只在当前会话有效。可变 Graph 快照/导出也使用有版本的 UTF-8 JSON，不能每帧把完整图序列化并跨边界。
 
 可变快照采用 AcquireLatest/Copy/Release 的不透明快照 ID，先钉住不可变 CPU 值数据，再查询长度并复制，防止两次调用之间图已更换；不跨 ABI 暴露 STL、指针或资源引用。每 Session 最多保留 latest 与一个 pinned 快照，单份初始上限 4 MiB；超限明确报告，不返回截断的半张图。完成帧队列沿用有界 512 项，UI 曲线最多保留 240 个活动样本，展示统计窗口时长/数量；基础 UI 250 ms 发布，关闭面板停止对应视图更新。
 

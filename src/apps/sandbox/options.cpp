@@ -84,6 +84,12 @@ Options ParseOptions(std::span<const std::string_view> arguments)
             if (options.projectPath.empty())
                 throw std::invalid_argument("--project cannot be empty");
         }
+        else if (arg == "--scene")
+        {
+            options.scene = value();
+            if (options.scene.empty())
+                throw std::invalid_argument("--scene cannot be empty");
+        }
         else if (arg == "--report")
         {
             options.reportPath = value();
@@ -140,8 +146,18 @@ Options ParseOptions(std::span<const std::string_view> arguments)
                 throw std::invalid_argument("--denoise must be on or off");
             options.reflectionDenoise = mode == "on";
         }
+        else if (arg == "--path-hdr-normalize")
+        {
+            const auto mode = value();
+            if (mode != "on" && mode != "off")
+                throw std::invalid_argument("--path-hdr-normalize must be on or off");
+            options.pathHdrNormalize = mode == "on";
+        }
         else if (arg == "--pipeline")
+        {
             options.pipeline = value();
+            options.pipelineExplicit = true;
+        }
         else if (arg == "--recording-threads")
         {
             options.recordingThreads = number();
@@ -221,6 +237,9 @@ Options ParseOptions(std::span<const std::string_view> arguments)
         throw std::invalid_argument("--frames requires a window");
     if (options.sceneTest && options.projectPath.empty())
         throw std::invalid_argument("--scene-test requires --project");
+    if (!options.scene.empty() && (options.projectPath.empty() || options.sceneTest))
+        throw std::invalid_argument(
+            "--scene requires --project and cannot be used with --scene-test");
     if (!options.width || !options.height || options.width > 16384 || options.height > 16384)
         throw std::invalid_argument("--width and --height must be in [1,16384]");
     if (options.quality != "scene" && options.quality != "low" && options.quality != "medium" &&
@@ -244,10 +263,8 @@ Options ParseOptions(std::span<const std::string_view> arguments)
         throw std::invalid_argument("--memory-alias requires --project");
     if (options.asyncCompute && options.projectPath.empty())
         throw std::invalid_argument("--async-compute requires --project");
-    if (options.pipeline != "forward" && options.pipeline != "deferred" &&
-        options.pipeline != "raytracing" && options.pipeline != "pathtracing")
-        throw std::invalid_argument(
-            "--pipeline must be forward, deferred, raytracing or pathtracing");
+    if (options.pipeline.empty())
+        throw std::invalid_argument("--pipeline requires a built-in name or a project pipeline ID");
     if (options.headless && options.debugPanel)
         throw std::invalid_argument("--debug-panel requires a window");
     if ((options.debugPanel || options.fixedCamera || options.Benchmark() ||
@@ -288,11 +305,14 @@ std::string_view Usage()
            "  --output PATH               Acceptance images and data (default: out/m1)\n"
            "  --scene-test               Check the M4 reference scene (--project required)\n"
            "  --project FILE             Load a project scene using Forward PBR/HDR\n"
+           "  --scene ID|PATH            Scene asset ID or path relative to Assets\n"
            "  --width N --height N        Scene output size (default: 1280x720)\n"
            "  --gpu-budget-mib N          Tracked allocation limit (scene default: 2048 MiB)\n"
            "  --quality scene|low|medium|high  Scene shadows, or 128/512/1024 resolution\n"
            "  --temporal-denoise on|off        Camera reprojection denoising (default on)\n"
            "  --denoise on|off                 Spatial ray-tracing denoising (default on)\n"
+           "  --path-hdr-normalize on|off      Experimental path sample HDR compression (default "
+           "off)\n"
            "  --view "
            "final|hdr|shadow|environment|brdf|reflection-raw|reflection-history|reflection-"
            "denoised  Select "
@@ -301,7 +321,7 @@ std::string_view Usage()
            "  --memory-alias             Optional transient attachment memory reuse (scene only)\n"
            "  --async-compute            Optional buffer feeder Compute Queue (scene only)\n"
            "  --submission direct|indexed-direct|cpu-indirect|gpu-culled  Geometry submission\n"
-           "  --pipeline forward|deferred|raytracing|pathtracing  Select scene rendering path\n"
+           "  --pipeline NAME|PROJECT.ID  Select scene rendering path\n"
            "  --debug-panel               Open native scene controls (F1 toggles)\n"
            "  --fixed-camera              Ignore camera movement keys\n"
            "  --profile PATH              Save CPU/GPU pass timing and memory JSON\n"

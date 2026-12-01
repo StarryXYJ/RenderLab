@@ -22,6 +22,7 @@ renderer::SceneRenderOptions RenderOptions(const Options& options)
                       : options.pipeline == "raytracing" ? renderer::PipelineType::RayTracing
                                                          : renderer::PipelineType::Forward;
     render.reflectionDenoise = options.reflectionDenoise;
+    render.pathHdrNormalize = options.pathHdrNormalize;
     render.recordingThreads = options.recordingThreads;
     render.asyncCompute = options.asyncCompute;
     render.memoryAlias = options.memoryAlias;
@@ -52,6 +53,18 @@ renderer::SceneRenderOptions RenderOptions(const Options& options)
     if (options.view == "reflection-denoised")
         render.view = renderer::SceneView::ReflectionDenoised;
     return render;
+}
+std::string SelectScenePipeline(renderer::SceneRenderer& scene, const Options& options,
+                                renderer::SceneRenderOptions& render)
+{
+    std::string id = options.pipeline;
+    if (!options.pipelineExplicit && !scene.ProjectDefaultPipeline().empty())
+        id = scene.ProjectDefaultPipeline();
+    else if (id == "forward" || id == "deferred" || id == "raytracing" || id == "pathtracing")
+        id = "renderlab." + id;
+    scene.SelectPipeline(id, render);
+    scene.ValidateOptions(render);
+    return id;
 }
 void Statistics::Samples::Add(double value)
 {
@@ -175,11 +188,13 @@ void Statistics::Save(const std::filesystem::path& path, const Options& options,
                           {"fixedCamera", options.fixedCamera || options.headless},
                           {"configurationMayChange", !options.headless},
                           {"project", options.projectPath},
+                          {"scene", options.scene},
                           {"width", options.width},
                           {"height", options.height},
                           {"quality", options.quality},
                           {"view", options.view},
                           {"reflectionDenoise", options.reflectionDenoise},
+                          {"pathHdrNormalize", options.pathHdrNormalize},
                           {"reflectionTemporal", options.reflectionTemporal},
                           {"pipeline", options.pipeline},
                           {"submission", options.submission},
