@@ -21,7 +21,8 @@ foreach ($entry in $environment) {
     if ($split -gt 0) { [Environment]::SetEnvironmentVariable($entry.Substring(0, $split), $entry.Substring($split + 1)) }
 }
 $cache = Join-Path $nativeDir 'CMakeCache.txt'
-if (-not (Test-Path -LiteralPath $cache)) {
+$newBuild = -not (Test-Path -LiteralPath $cache)
+if ($newBuild) {
     & $cmake -S $repoRoot -B $nativeDir -G Ninja "-DCMAKE_BUILD_TYPE=$Configuration"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
@@ -36,7 +37,18 @@ if ($generatorLine -notmatch 'Visual Studio|Multi-Config' -and
     (-not $buildLine -or ($buildLine -split '=', 2)[1] -ne $Configuration)) {
     throw "Native build directory $nativeDir does not match $Configuration. Configure a matching build or set NativeBuildDir."
 }
-& $cmake -S $repoRoot -B $nativeDir
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (-not $newBuild) {
+    & $cmake -S $repoRoot -B $nativeDir
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+$rules = Join-Path $nativeDir 'CMakeFiles/rules.ninja'
+if ($generatorLine -eq 'CMAKE_GENERATOR:INTERNAL=Ninja' -and -not (Test-Path -LiteralPath $rules -PathType Leaf)) {
+    Write-Host "Missing $rules after configuration. Regenerating the Ninja build files."
+    & $cmake -S $repoRoot -B $nativeDir
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (-not (Test-Path -LiteralPath $rules -PathType Leaf)) {
+        throw "Ninja rules are still missing after regeneration: $rules"
+    }
+}
 & $cmake --build $nativeDir --config $Configuration --target renderlab_editor_bridge --parallel 4
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- VS Editor Release 构建修复 DONE（2026 年 12 月 1 日）。Ninja 配置成功后若缺少 `CMakeFiles/rules.ninja`，脚本使用原缓存再生成一次。已在隔离构建中验证恢复、增量编译和持续缺失时的诊断。VS 设计时跳过原生产物检查，常规 Release 构建通过，输出中的 65 个 Shader 和 3 个原生 DLL 哈希核对一致。DX12 Deferred 短测渲染 123 帧，验证错误和关闭后资源残留均为零。原始规则文件缺失的触发原因未能重现。
+
 - VS Editor 原生构建同步 DONE（2026 年 11 月 30 日）：VS 构建按 Debug/Release 选择原生目录，自动配置及增量构建 Bridge，拒绝不匹配的单配置构建树；设计时构建不触发原生编译。MSBuild Debug 全量与增量、Release 指定构建树、配置不匹配诊断和 Release 托管构建通过；RTX 5060 DX12 隔离 Editor 打开 ReSTIR GI 短测 validation errors=0、资源残留为零。首次配置使用既有依赖源码，未验证联网下载及真实 VS F5；项目模块仍需按项目和对应配置单独构建。使用见 [手册](../manual/build.md#avalonia-嵌入原型)。
 
 - ReSTIR GI 课题与通用底层 IN_PROGRESS（2026 年 11 月 30 日）：G1a、G1b1、G1b2a 及 G1b2b 已通过有限验证；按 G1d 推进四条管线从空基底组合，再推进 G2 独立项目。既有 ABI 诊断工作保持独立，不能混入本课题提交。
