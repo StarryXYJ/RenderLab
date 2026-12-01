@@ -1460,14 +1460,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     const auto preparationStart = std::chrono::steady_clock::now();
     auto& self = *impl_;
     bool emptyProjectPipeline = false;
-    bool projectSceneAcceleration = false;
-    bool projectSceneSurfaces = false;
-    bool projectDeferredInputs = false;
-    bool projectGBufferInputs = false;
+    uint32_t projectRequirements = 0;
     bool projectLocalLighting = false;
-    bool projectRayShadowInputs = false;
-    bool projectReflectionInputs = false;
-    bool projectPathInputs = false;
     if (!options.projectPipeline.empty())
     {
         if (!self.projectModules)
@@ -1479,23 +1473,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         if (options.pipeline != ProjectBase(projectPipeline.base))
             throw std::invalid_argument("Project pipeline base does not match the host mode");
         emptyProjectPipeline = projectPipeline.base == RENDERLAB_PROJECT_EMPTY;
-        projectSceneSurfaces =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
-        projectDeferredInputs =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) != 0;
-        projectGBufferInputs =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS) != 0;
-        projectLocalLighting =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING) != 0;
-        projectRayShadowInputs =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) != 0;
-        projectReflectionInputs =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) != 0;
-        projectPathInputs =
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) != 0;
-        projectSceneAcceleration =
-            projectSceneSurfaces ||
-            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
+        projectRequirements = projectPipeline.requirements;
         if (emptyProjectPipeline && options.view != SceneView::Final &&
             options.view != SceneView::Hdr)
             throw std::invalid_argument("Empty project pipeline supports final/HDR views only");
@@ -1505,9 +1483,9 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         self.pool.Trim();
         self.memoryAlias = options.memoryAlias;
     }
-    const bool pathTracing = options.pipeline == PipelineType::PathTracing || projectPathInputs;
-    const bool rayTracing =
-        options.pipeline == PipelineType::RayTracing || pathTracing || projectRayShadowInputs;
+    const auto preparation = ResolvePipelinePreparation(options.pipeline, projectRequirements);
+    const bool pathTracing = preparation.path;
+    const bool rayTracing = preparation.rayShadows;
     if (options.shadowDiagnostics && options.pipeline != PipelineType::RayTracing)
         throw std::invalid_argument("Shadow diagnostics require the ray tracing pipeline");
     if ((options.pathComponentDiagnostics || options.pathHdrDiagnostics ||
@@ -1517,9 +1495,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     if (options.pipeline != PipelineType::Forward && options.pipeline != PipelineType::Deferred &&
         !rayTracing)
         throw std::invalid_argument("Unknown or unavailable scene render pipeline");
-    const bool deferred = options.pipeline == PipelineType::Deferred ||
-                          options.pipeline == PipelineType::RayTracing || projectDeferredInputs;
-    const bool gbuffer = deferred || projectGBufferInputs;
+    const bool deferred = preparation.deferredLighting;
+    const bool gbuffer = preparation.gbuffer;
     const bool indexed = options.submission != GeometrySubmission::Direct;
     if (pathTracing && (indexed || options.reflectionDiagnostics ||
                         (options.view != SceneView::Final && options.view != SceneView::Hdr)))
@@ -1593,7 +1570,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         return framePolicies.at(&material);
     };
     const bool reflections =
-        pathTracing || ((options.pipeline == PipelineType::RayTracing || projectReflectionInputs) &&
+        pathTracing || (preparation.reflections &&
                         options.reflections &&
                         (options.view == SceneView::Final || options.view == SceneView::Hdr ||
                          options.view == SceneView::ReflectionRaw ||
@@ -1616,7 +1593,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     std::vector<const assets::Mesh*> rayMeshSources;
     std::vector<std::string> rayGeometryKeys;
     std::vector<AccelerationScene::Instance> rayInstances;
-    if (rayTracing || projectSceneAcceleration || reflections)
+    if (rayTracing || preparation.sceneAcceleration || reflections)
     {
         if (rayTracing)
             self.EnsureRayQueryProgram();
@@ -1659,7 +1636,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                     rayInstance.mask |= 1;
             }
             rayInstances.push_back(std::move(rayInstance));
-            if (reflections || projectSceneSurfaces)
+            if (reflections || preparation.sceneSurfaces)
             {
                 const auto materialKey =
                     instance.material.empty()
@@ -1676,7 +1653,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             }
         }
         self.accelerationScene.EnsureMeshes(rayMeshes);
-        if (reflections || projectSceneSurfaces)
+        if (reflections || preparation.sceneSurfaces)
         {
             if (reflections)
                 self.EnsureReflectionPrograms();
@@ -1841,7 +1818,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     uint32_t reflectionOutput = 0, reflectionSamples = 0, reflectionSequence = 0;
     std::string temporalSignature;
     uint32_t temporalOutput = 0, temporalFrames = 0;
-    if (rayTracing || projectSceneAcceleration || reflections)
+    if (rayTracing || preparation.sceneAcceleration || reflections)
     {
         preparedAcceleration = self.accelerationScene.Build(graph, std::move(rayInstances));
         frame.rayTracing.scene = preparedAcceleration->topLevel;
@@ -2226,7 +2203,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             frame.rayTracing.reconstructionPipelines = self.reflectionReconstruction;
         }
     }
-    if (reflections || projectSceneSurfaces)
+    if (reflections || preparation.sceneSurfaces)
     {
         frame.rayTracing.sampler = self.sampler;
         frame.rayTracing.surfaceRevision = self.raySurfaceVersion;

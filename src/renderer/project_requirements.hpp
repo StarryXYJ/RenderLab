@@ -1,5 +1,6 @@
 #pragma once
 
+#include "renderer/pipeline.hpp"
 #include "renderer/project_module.h"
 
 #include <cstdint>
@@ -14,6 +15,34 @@ inline constexpr uint32_t ProjectKnownRequirements =
     RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS | RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS |
     RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
     RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS;
+
+/** Resolved preparation shared by built-in and project pipeline selection.
+ * It describes work to prepare; it does not add Features or Graph passes.
+ */
+struct PipelinePreparation
+{
+    bool path = false, rayShadows = false, deferredLighting = false, gbuffer = false;
+    bool sceneAcceleration = false, sceneSurfaces = false, reflections = false;
+};
+
+inline PipelinePreparation ResolvePipelinePreparation(PipelineType base, uint32_t requirements)
+{
+    PipelinePreparation result;
+    result.path = base == PipelineType::PathTracing ||
+                  (requirements & RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS) != 0;
+    result.rayShadows = base == PipelineType::RayTracing || result.path ||
+                        (requirements & RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS) != 0;
+    result.deferredLighting = base == PipelineType::Deferred || base == PipelineType::RayTracing ||
+                              (requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) != 0;
+    result.gbuffer = result.deferredLighting ||
+                     (requirements & RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS) != 0;
+    result.sceneSurfaces = (requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
+    result.sceneAcceleration = result.sceneSurfaces ||
+        (requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION) != 0;
+    result.reflections = base == PipelineType::RayTracing ||
+                         (requirements & RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS) != 0;
+    return result;
+}
 
 /** Validate stage-preparation dependencies before publishing a project pipeline. */
 inline void ValidateProjectPreparation(uint32_t base, uint32_t requirements)

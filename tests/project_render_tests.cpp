@@ -236,6 +236,25 @@ int main(int argc, char** argv)
                     "Built-in preparation requirements did not aggregate");
             renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY, expected);
         }
+        {
+            const auto builtin = renderer::ResolvePipelinePreparation(
+                renderer::PipelineType::RayTracing, 0);
+            const auto project = renderer::ResolvePipelinePreparation(
+                renderer::PipelineType::Forward,
+                RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                    RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
+                    RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
+            Require(builtin.rayShadows && builtin.deferredLighting && builtin.gbuffer &&
+                        builtin.reflections && project.rayShadows == builtin.rayShadows &&
+                        project.deferredLighting == builtin.deferredLighting &&
+                        project.gbuffer == builtin.gbuffer && project.reflections == builtin.reflections,
+                    "Built-in and composed preparation differ");
+            const auto onlyGBuffer = renderer::ResolvePipelinePreparation(
+                renderer::PipelineType::Forward, RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS);
+            Require(onlyGBuffer.gbuffer && !onlyGBuffer.deferredLighting &&
+                        !onlyGBuffer.rayShadows && !onlyGBuffer.reflections,
+                    "Independent GBuffer requested unrelated preparation");
+        }
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
         renderer::ValidateProjectRequirements(32, false, false, false);
