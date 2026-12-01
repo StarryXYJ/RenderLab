@@ -333,7 +333,8 @@ bool ReconnectCandidate(inout Reservoir current, Reservoir donor, float3 positio
                     float cosine = saturate(dot(normal, direction));
                     float3 contribution = cosine > 0 ? radiance * diffuse * (RenderLabPi / cosine) : 0;
                     float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
-                    float donorCount = min(donor.weights.y, 64);
+                    // Limit reconnected history to reduce variance from highly correlated samples.
+                    float donorCount = min(donor.weights.y, 16);
                     float donorWeight = donor.weights.x * (donorCount / donor.weights.y) *
                                         (target / donor.contribution.w) * ratio;
                     float total = current.weights.x + donorWeight;
