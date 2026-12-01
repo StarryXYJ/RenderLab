@@ -659,6 +659,8 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 
 `restirgi.direct` 单独显示 DI 估计的局部直接光，便于与逐灯参考对照。整图 DI 默认开启时域复用，空间复用默认关闭。GI 默认复用静止视图历史，每像素每帧生成四个候选。间接光的次级求值覆盖方向光、最多两盏矩形灯和命中表面的发光。环境未命中、间接点光、镜面和多次漫反射仍有整图误差。
 
+整图 DI 与 GI 默认分别对线性 HDR 做逐帧渐进平均；相机、灯光、场景、材质或尺寸改变时重置，运动时不复用显示累积。Editor 在这些管线中持续绘制，静止时也占用 GPU；`restirgi.progressive` 可通过项目设置关闭累积，但管线仍会持续绘制。诊断模式、固定种子和候选平均对照不使用显示累积。该平均不消除 ReSTIR 估计器自身的偏差；动态物体和运动时降噪尚未验收。DI 和 GI 的累积各需两张 RGBA32F 历史纹理（每路 32 B/像素，不含输出和其他历史）；单独 DI 也需准备场景表面以检测材质变化，因而受当前光追表面输入的材质支持限制。
+
 通过 `SceneRenderOptions::projectSettings` 传入布尔键 `restirgi.di-temporal`、`restirgi.di-spatial`、`restirgi.temporal-reuse`、`restirgi.motion-preview`、`restirgi.spatial-preview` 可独立对照复用策略。DI/GI 的时域双缓冲分别为 160 和 288 B/像素。详细测量与边界见[专项阶段计划](../design/restir-phaseplan.md)。
 
 在已初始化的 x64 开发环境中，使用独立构建目录配置本项目（依赖和 DXC 位置按本手册

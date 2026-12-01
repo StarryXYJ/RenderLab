@@ -953,7 +953,9 @@ struct Session
                              render.options.pipeline == renderer::PipelineType::PathTracing) &&
                             render.stats.reflection_samples < renderer::MaxReflectionSamples;
                         const bool needsFrame =
-                            dirty || moving || accumulating || activeConfig.continuous || stepping;
+                            dirty || moving || accumulating || activeConfig.continuous ||
+                            stepping ||
+                            render.scene->ProjectPipelineContinuous(render.options.projectPipeline);
                         const auto dt = std::clamp(
                             std::chrono::duration<float>(now - previous).count(), 0.f, .1f);
                         const bool draw =

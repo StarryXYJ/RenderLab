@@ -23,6 +23,8 @@
 #define RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING 512u
 /* Prepare GBuffer draw inputs without Deferred lighting. */
 #define RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS 1024u
+/* The project pipeline needs continuously submitted frames while visible. */
+#define RENDERLAB_PROJECT_CONTINUOUS 2048u
 #if defined(_DLL)
 #define RENDERLAB_PROJECT_DYNAMIC_CRT 1u
 #else

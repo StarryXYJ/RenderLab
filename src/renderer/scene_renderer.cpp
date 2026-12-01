@@ -1244,6 +1244,12 @@ std::string_view SceneRenderer::ProjectDefaultPipeline() const
         return impl_->project.rendering->defaultPipeline;
     return {};
 }
+bool SceneRenderer::ProjectPipelineContinuous(std::string_view id) const
+{
+    return !id.empty() && impl_->projectModules &&
+           (impl_->projectModules->Pipeline(std::string(id)).requirements &
+            RENDERLAB_PROJECT_CONTINUOUS) != 0;
+}
 void SceneRenderer::SelectPipeline(std::string_view id, SceneRenderOptions& options) const
 {
     PipelineType base;

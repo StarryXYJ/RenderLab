@@ -12,6 +12,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -263,6 +264,165 @@ int main(int argc, char** argv)
                                 std::isfinite(pixel[2]),
                             "Spatial preview produced nonfinite HDR");
                 }
+            // Compare the displayed progressive result with the mean of the same raw frames.
+            for (const char* pipeline : {"restirgi.di", "restirgi.baseline", "restirgi.di-gi"})
+            {
+                renderlab::renderer::SceneRenderer raw(*runtime,
+                                                       options.backend ==
+                                                               renderlab::rhi::Backend::Dx12
+                                                           ? renderlab::shader::Target::Dxil
+                                                           : renderlab::shader::Target::Spirv,
+                                                       argv[2], argv[3]);
+                renderlab::renderer::SceneRenderer accumulated(
+                    *runtime,
+                    options.backend == renderlab::rhi::Backend::Dx12
+                        ? renderlab::shader::Target::Dxil
+                        : renderlab::shader::Target::Spirv,
+                    argv[2], argv[3]);
+                renderlab::renderer::SceneRenderOptions rawOptions, accumulatedOptions;
+                raw.SelectPipeline(pipeline, rawOptions);
+                accumulated.SelectPipeline(pipeline, accumulatedOptions);
+                Require(accumulated.ProjectPipelineContinuous(pipeline) &&
+                            !accumulated.ProjectPipelineContinuous(""),
+                        "Project pipeline continuous-frame declaration is incorrect");
+                rawOptions.sceneHdrDiagnostics = accumulatedOptions.sceneHdrDiagnostics = true;
+                rawOptions.projectSettings = renderlab::renderer::ParseProjectSettings(
+                    R"({"version":1,"values":{"restirgi.progressive":false}})");
+                auto rawTarget = runtime->CreateTexture(
+                    {32, 32, renderlab::rhi::Format::Rgba8Srgb, false, true});
+                auto accumulatedTarget = runtime->CreateTexture(
+                    {32, 32, renderlab::rhi::Format::Rgba8Srgb, false, true});
+                auto rawState = renderlab::rhi::State::Undefined;
+                auto accumulatedState = renderlab::rhi::State::Undefined;
+                const auto capture = [&](auto& source, auto& targetImage, auto& imageState,
+                                         const auto& renderOptions)
+                {
+                    const auto frame =
+                        source.Render(targetImage, imageState, nullptr, false, {}, renderOptions);
+                    imageState = renderlab::rhi::State::CopySource;
+                    runtime->Wait(frame.completion);
+                    const auto bytes = frame.sceneHdr->Map();
+                    const auto pitch =
+                        renderlab::rhi::TextureRowPitch(32, renderlab::rhi::Format::Rgba32Float);
+                    std::vector<float> image(32 * 32 * 4);
+                    for (uint32_t y = 0; y < 32; ++y)
+                        std::memcpy(image.data() + y * 32 * 4, bytes.data() + y * pitch,
+                                    32 * 4 * sizeof(float));
+                    return image;
+                };
+                std::vector<float> mean(32 * 32 * 4);
+                std::vector<float> lastResult;
+                double earlyVariation = 0, lateVariation = 0;
+                for (int frame = 0; frame < 38; ++frame)
+                {
+                    if (frame == 4)
+                    {
+                        auto rawFailure = rawOptions;
+                        auto accumulatedFailure = accumulatedOptions;
+                        rawFailure.projectSettings = renderlab::renderer::ParseProjectSettings(
+                            R"({"version":1,"values":{"restirgi.progressive":false,"restirgi.fail-before-submit":true}})");
+                        accumulatedFailure.projectSettings =
+                            renderlab::renderer::ParseProjectSettings(
+                                R"({"version":1,"values":{"restirgi.fail-before-submit":true}})");
+                        bool rawFailed = false, accumulatedFailed = false;
+                        try
+                        {
+                            (void)capture(raw, rawTarget, rawState, rawFailure);
+                        }
+                        catch (const std::exception&)
+                        {
+                            rawFailed = true;
+                        }
+                        try
+                        {
+                            (void)capture(accumulated, accumulatedTarget, accumulatedState,
+                                          accumulatedFailure);
+                        }
+                        catch (const std::exception&)
+                        {
+                            accumulatedFailed = true;
+                        }
+                        Require(rawFailed && accumulatedFailed,
+                                "Expected progressive failure before submit");
+                    }
+                    if (frame == 32)
+                    {
+                        raw.Document().MoveCamera({.1f, 0, 0}, {});
+                        accumulated.Document().MoveCamera({.1f, 0, 0}, {});
+                    }
+                    if (frame == 34)
+                    {
+                        for (auto* source : {&raw, &accumulated})
+                        {
+                            auto& fixtureObjects = source->Document().objects;
+                            const auto fixtureLight =
+                                std::ranges::find_if(fixtureObjects, [](const auto& object)
+                                                     { return object.areaLight.has_value(); });
+                            Require(fixtureLight != fixtureObjects.end(),
+                                    "Area light fixture missing");
+                            fixtureLight->areaLight->radiance.x += .1f;
+                        }
+                    }
+                    if (frame == 36)
+                    {
+                        for (auto* source : {&raw, &accumulated})
+                        {
+                            auto& fixtureObjects = source->Document().objects;
+                            auto fixtureMesh = std::ranges::find_if(
+                                fixtureObjects, [](const auto& object)
+                                { return object.mesh && !object.mesh->materials.empty(); });
+                            auto other = std::ranges::find_if(
+                                fixtureObjects,
+                                [&](const auto& object)
+                                {
+                                    return object.mesh && !object.mesh->materials.empty() &&
+                                           fixtureMesh != fixtureObjects.end() &&
+                                           object.mesh->materials.begin()->second !=
+                                               fixtureMesh->mesh->materials.begin()->second;
+                                });
+                            Require(fixtureMesh != fixtureObjects.end() &&
+                                        other != fixtureObjects.end(),
+                                    "Material fixture missing");
+                            fixtureMesh->mesh->materials.begin()->second =
+                                other->mesh->materials.begin()->second;
+                        }
+                    }
+                    const auto sample = capture(raw, rawTarget, rawState, rawOptions);
+                    const auto result = capture(accumulated, accumulatedTarget, accumulatedState,
+                                                accumulatedOptions);
+                    const int count = frame < 32 ? frame + 1
+                                      : frame < 34 ? frame - 31
+                                      : frame < 36 ? frame - 33
+                                                   : frame - 35;
+                    if (!lastResult.empty() &&
+                        ((frame >= 2 && frame < 8) || (frame >= 26 && frame < 32)))
+                    {
+                        double variation = 0;
+                        for (size_t i = 0; i < result.size(); ++i)
+                            if (i % 4 != 3)
+                                variation +=
+                                    (result[i] - lastResult[i]) * (result[i] - lastResult[i]);
+                        (frame < 8 ? earlyVariation : lateVariation) += variation;
+                    }
+                    lastResult = result;
+                    for (size_t i = 0; i < sample.size(); ++i)
+                    {
+                        if (i % 4 == 3)
+                            continue;
+                        if (count == 1)
+                            mean[i] = 0;
+                        mean[i] += (sample[i] - mean[i]) / count;
+                        Require(
+                            std::abs(mean[i] - result[i]) < .001f * (1 + std::abs(mean[i])),
+                            "Progressive output differs from mean or did not reset after movement");
+                    }
+                }
+                std::cout << pipeline << " static frame-delta ratio "
+                          << lateVariation / earlyVariation << "\n";
+                std::cout << pipeline
+                          << " progressive mean, failure recovery, and camera, light, material "
+                             "reset passed\n";
+            }
             runtime->WaitIdle();
         }
         device->Shutdown();

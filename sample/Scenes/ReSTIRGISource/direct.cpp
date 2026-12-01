@@ -1,4 +1,5 @@
 #include "math/math.hpp"
+#include "progressive.hpp"
 #include "renderer/deferred.hpp"
 #include "renderer/project_callback.hpp"
 #include "renderer/project_compute.hpp"
@@ -131,7 +132,14 @@ void AddDirect(renderer::ProjectPipelineContext& context, bool composite)
     const bool temporal =
         !parameters.options[3] &&
         (settings ? settings->GetBool("restirgi.di-temporal", composite) : composite);
-    const char* finalName = composite ? "Deferred.LocalLighting" : "ReSTIRDI.Output";
+    const bool progressive = composite && !parameters.options[3] &&
+                             (!settings || settings->GetBool("restirgi.progressive", true)) &&
+                             (!settings || settings->GetInt("restirgi.di-seed", -1) < 0) &&
+                             !enabled("restirgi.di-history-diagnostics") &&
+                             !enabled("restirgi.di-ray-diagnostics");
+    const char* finalName = progressive ? "ReSTIRDI.Raw"
+                            : composite ? "Deferred.LocalLighting"
+                                        : "ReSTIRDI.Output";
     const bool spatial = !parameters.options[3] && enabled("restirgi.di-spatial");
     parameters.reuse = {0, spatial, context.Frame().submissionIndex,
                         enabled("restirgi.di-history-diagnostics") ? 1u
@@ -241,6 +249,17 @@ void AddDirect(renderer::ProjectPipelineContext& context, bool composite)
     }
     else
         dispatch("ReSTIRDI.Initial", "restirdi.initial", "CSMain", false, false, finalName);
+    if (progressive)
+    {
+        auto revision =
+            HistoryRevision(parameters, scene.AccelerationRevision(), camera.width, camera.height);
+        revision = ExtendRevision(revision, scene.SurfaceRevision());
+        revision = ExtendRevision(revision, scene.AtlasRevision());
+        revision = ExtendRevision(revision, temporal);
+        revision = ExtendRevision(revision, trials);
+        AddProgressive(context, "restirdi.progressive", finalName, finalName,
+                       "Deferred.LocalLighting", revision, false);
+    }
     if (enabled("restirgi.fail-before-submit"))
         throw std::invalid_argument("intentional ReSTIR DI test failure");
 }

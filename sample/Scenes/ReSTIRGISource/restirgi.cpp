@@ -1,4 +1,5 @@
 #include "math/math.hpp"
+#include "progressive.hpp"
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
 #include "renderer/project_callback.hpp"
@@ -325,6 +326,29 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
     }
     else
         context.SetOutput("ReSTIRGI.Output");
+    const auto& settings = context.Frame().projectSettings;
+    const bool progressive = parameters.options[3] == 0 && parameters.mode[3] == 0 &&
+                             (!settings || settings->GetBool("restirgi.progressive", true)) &&
+                             (!settings || settings->GetInt("restirgi.sample-seed", -1) < 0);
+    if (progressive)
+    {
+        // The view comparison is performed on the GPU to avoid reallocating history while moving.
+        Parameters stableParameters = parameters;
+        stableParameters.mode[0] = 1;
+        auto accumulationRevision =
+            HistoryRevision(stableParameters, temporalReuse, scene, camera.width, camera.height);
+        accumulationRevision =
+            renderlab::restir::ExtendRevision(accumulationRevision, parameters.mode[0]);
+        accumulationRevision =
+            renderlab::restir::ExtendRevision(accumulationRevision, parameters.mode[1]);
+        accumulationRevision =
+            renderlab::restir::ExtendRevision(accumulationRevision, spatialPreview);
+        renderlab::restir::AddProgressive(
+            context, "restirgi.progressive",
+            spatialPreview ? "ReSTIRGI.SpatialOutput" : "ReSTIRGI.Output", "CameraColor",
+            "ReSTIRGI.ProgressiveOutput", accumulationRevision, parameters.mode[1] == 0);
+        context.SetOutput("ReSTIRGI.ProgressiveOutput");
+    }
     return parameters.mode[1] != 0 || parameters.options[3] != 0;
 }
 
@@ -385,7 +409,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.baseline", RENDERLAB_PROJECT_EMPTY,
      BuildScene<false, true>, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES |
-         RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
+         RENDERLAB_PROJECT_REQUIRE_RAY_QUERY | RENDERLAB_PROJECT_CONTINUOUS},
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.direct", RENDERLAB_PROJECT_EMPTY,
      renderlab::restir::BuildDirect, nullptr,
      RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS | RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
@@ -393,16 +417,18 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.di", RENDERLAB_PROJECT_EMPTY,
      BuildScene<true, false>, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
-         RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
+         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
+         RENDERLAB_PROJECT_CONTINUOUS},
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.di-gi", RENDERLAB_PROJECT_EMPTY,
      BuildScene<true, true>, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
-         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
+         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
+         RENDERLAB_PROJECT_CONTINUOUS},
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.di-gi-reflections", RENDERLAB_PROJECT_EMPTY,
      BuildScene<true, true, true>, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
          RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
-         RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS}};
+         RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS | RENDERLAB_PROJECT_CONTINUOUS}};
 const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1),
                                             static_cast<uint32_t>(std::size(builders)), builders};
 } // namespace

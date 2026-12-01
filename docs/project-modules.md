@@ -56,6 +56,8 @@ TLAS，后续重试的版本可以跳号。它不包含材质着色、相机或�
 声明它实际使用的加速结构需求。这三个标志不创建设备、不启用新特性，也不准备场景
 资源；当前宿主创建设备的能力策略和内置基底各自的检查仍然生效。
 
+`RENDERLAB_PROJECT_CONTINUOUS` 声明项目管线需要持续帧；Editor 在视口可见且未暂停时持续提交，不受静止按需重绘的 Idle 限制。切离该管线后恢复普通调度；此标志本身不控制帧率或实现累积。
+
 `RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION` 另外请求当前帧场景 TLAS，隐含
 Runtime 加速结构能力检查。它与项目自有的 Ray Query/TraceRays 能力声明分别指定；空
 基底可使用该资源而无需运行内置光追或 Forward Pass。BLAS/TLAS 继续由宿主准备，TLAS
