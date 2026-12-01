@@ -73,3 +73,16 @@ RTX 5060 Vulkan Release、960×540、CPU profiling on、30 帧预热/200 帧测�
 RTX 5060、DX12 Release、Gallery、960×540、固定相机，validation off、CPU profiling on，预热 30 帧、测量 120 帧。Deferred + GI 将参数与视图历史数据合并进一次上传；四次按新、旧、旧、新顺序运行，旧/新 `rhiBufferCreateMs` 均值为 0.462/0.444 → 0.322/0.303 ms，CPU Render 为 1.527/1.532 → 1.408/1.314 ms，每帧 Buffer 创建从 3 降到 2 次。GPU Pass 均值为 0.494–0.504 ms。对照只改变项目模块，日志与报告在 `out/cpu-opt-gallery/paired-*`。串行等待、探针开销和单设备短测不能换算为 Editor 窗口 FPS；没有测相机运动或其他设备。
 
 同条件单次补充观察，Forward / Deferred / Deferred + GI 的 RHI BindingGroup 创建分别为 53 / 54 / 55 次每帧；Buffer 创建分别为 0 / 1 / 2 次每帧。计数不能直接证明它们是最主要瓶颈，也不能将不同管线的总耗时差直接归因于这些操作。材质调用的进一步分解、跨帧缓存失效规则和关闭探针的窗口实测仍需另行验证。
+
+## Gallery 方向光阴影合批（2026 年 12 月 1 日）
+
+RTX 5060 Release、Gallery、960×540、Indexed Direct、固定视角、validation off、CPU 细分关闭，预热 48 帧/测量 180 帧，按新、旧、旧、新顺序运行。Deferred 的 MainLight.Shadow 从 26 次绘制/26 批降为 3 次/1 批，实例仍为 26；两后端 Deferred 与 Deferred + GI 的前后截图逐字节一致。GPU 索引场景、面灯及项目渲染双后端 6/6，包含遮罩材质、镜像和视锥裁剪回归。
+
+| 后端 / 管线 | 旧 CPU Render 均值 ms | 新 CPU Render 均值 ms |
+| --- | --- | --- |
+| DX12 Deferred | 0.953 / 0.914 | 0.636 / 0.627 |
+| DX12 Deferred + GI | 1.208 / 1.303 | 0.927 / 0.935 |
+| Vulkan Deferred | 0.739 / 0.740 | 0.550 / 0.559 |
+| Vulkan Deferred + GI | 0.854 / 0.847 | 0.666 / 0.596 |
+
+CPU Render 含提交但不含后续等待；GPU timing 开启，串行等待、固定场景和单设备短测不能换算为窗口 FPS。数据在 `out/cpu-analysis/shadow-*`。Indexed Direct 的 Lit/Unlit 方向阴影参与合批；面灯、其他提交方式、非内置材质和候选超容量仍走原路径。其他 GPU、长期交互及复杂动态场景未验证。
