@@ -12,13 +12,17 @@ inline constexpr uint32_t ProjectKnownRequirements =
     RENDERLAB_PROJECT_REQUIRE_RAY_TRACING_PIPELINE | RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
     RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
     RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS | RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS |
-    RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING;
+    RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
+    RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS;
 
 /** Validate stage-preparation dependencies before publishing a project pipeline. */
 inline void ValidateProjectPreparation(uint32_t base, uint32_t requirements)
 {
     if (requirements & ~ProjectKnownRequirements)
         throw std::invalid_argument("Unknown project pipeline requirement");
+    if ((requirements & RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS) &&
+        base != RENDERLAB_PROJECT_EMPTY)
+        throw std::invalid_argument("GBuffer-only inputs require the empty base");
     if ((requirements & RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING) &&
         (base != RENDERLAB_PROJECT_EMPTY ||
          !(requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS)))
@@ -42,7 +46,7 @@ inline void ValidateProjectPreparation(uint32_t base, uint32_t requirements)
         (base != RENDERLAB_PROJECT_EMPTY ||
          (requirements &
           (RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |
-           RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS))))
+           RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS | RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS))))
         throw std::invalid_argument("Path inputs require a compatible empty base");
 }
 

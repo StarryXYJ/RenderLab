@@ -4,7 +4,7 @@
 
 /* Same-build interface: graph, frame and runtime are borrowed C++ objects from this build. */
 #define RENDERLAB_PROJECT_MODULE_ABI 1u
-#define RENDERLAB_PROJECT_GRAPH_ABI 18u
+#define RENDERLAB_PROJECT_GRAPH_ABI 19u
 #define RENDERLAB_PROJECT_FORWARD 1u
 #define RENDERLAB_PROJECT_EMPTY 2u
 #define RENDERLAB_PROJECT_DEFERRED 3u
@@ -21,6 +21,8 @@
 #define RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS 256u
 /* The builder supplies viewport-sized linear local direct light at Deferred.LocalLighting. */
 #define RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING 512u
+/* Prepare GBuffer draw inputs without Deferred lighting. */
+#define RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS 1024u
 #if defined(_DLL)
 #define RENDERLAB_PROJECT_DYNAMIC_CRT 1u
 #else

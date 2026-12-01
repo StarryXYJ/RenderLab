@@ -281,6 +281,22 @@ int32_t BuildComposedPath(void*, void* opaqueContext, char* error, uint32_t capa
         return 1;
     }
 }
+int32_t BuildGBufferOnly(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
+        renderlab::renderer::GBufferFeature().Build(context.Graph(), context.Frame());
+        context.SetOutput("GBuffer.AlbedoMetallic");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
 int32_t UseCameraOutput(void*, void* opaqueContext, char*, uint32_t)
 {
     static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext)
@@ -589,6 +605,10 @@ const rl_project_pipeline_builder_v1 builders[] = {
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-path", RENDERLAB_PROJECT_EMPTY,
      BuildComposedPath, nullptr, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS},
+    {sizeof(rl_project_pipeline_builder_v1), "test.gbuffer-only", RENDERLAB_PROJECT_EMPTY,
+     BuildGBufferOnly, nullptr, RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS},
+    {sizeof(rl_project_pipeline_builder_v1), "test.gbuffer-reference", RENDERLAB_PROJECT_EMPTY,
+     BuildGBufferOnly, nullptr, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "test.empty-ray", RENDERLAB_PROJECT_EMPTY,
      CheckEmptyRayScene, nullptr,
      RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},

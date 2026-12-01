@@ -1463,6 +1463,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     bool projectSceneAcceleration = false;
     bool projectSceneSurfaces = false;
     bool projectDeferredInputs = false;
+    bool projectGBufferInputs = false;
     bool projectLocalLighting = false;
     bool projectRayShadowInputs = false;
     bool projectReflectionInputs = false;
@@ -1482,6 +1483,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES) != 0;
         projectDeferredInputs =
             (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS) != 0;
+        projectGBufferInputs =
+            (projectPipeline.requirements & RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS) != 0;
         projectLocalLighting =
             (projectPipeline.requirements & RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING) != 0;
         projectRayShadowInputs =
@@ -1516,6 +1519,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         throw std::invalid_argument("Unknown or unavailable scene render pipeline");
     const bool deferred = options.pipeline == PipelineType::Deferred ||
                           options.pipeline == PipelineType::RayTracing || projectDeferredInputs;
+    const bool gbuffer = deferred || projectGBufferInputs;
     const bool indexed = options.submission != GeometrySubmission::Direct;
     if (pathTracing && (indexed || options.reflectionDiagnostics ||
                         (options.view != SceneView::Final && options.view != SceneView::Hdr)))
@@ -1752,7 +1756,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             if (role == shader::PassRole::GBuffer &&
                 policy.surface == shader::SurfaceType::Transparent)
                 continue;
-            if (role == shader::PassRole::Forward && deferred &&
+            if (role == shader::PassRole::Forward && gbuffer &&
                 policy.surface != shader::SurfaceType::Transparent)
                 continue;
             if (role == shader::PassRole::ShadowCaster && !material.package->HasRole(role))
@@ -1770,9 +1774,9 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     const auto& cameraCandidates =
         self.snapshot.cpuVisibilityKnown ? self.snapshot.instances : self.snapshot.allInstances;
     if (!pathTracing)
-        scan(cameraCandidates, deferred ? shader::PassRole::GBuffer : shader::PassRole::Forward,
+        scan(cameraCandidates, gbuffer ? shader::PassRole::GBuffer : shader::PassRole::Forward,
              cameraDepthFormat);
-    if (deferred)
+    if (gbuffer)
         scan(cameraCandidates, shader::PassRole::Forward, cameraDepthFormat);
     if (!pathTracing)
     {
@@ -2585,12 +2589,12 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
             for (const auto& instance : self.snapshot.allInstances)
                 prepareDraw(instance, shader::PassRole::ShadowCaster, static_cast<int>(i));
         for (const auto& instance : indexed ? self.snapshot.allInstances : self.snapshot.instances)
-            prepareDraw(instance, deferred ? shader::PassRole::GBuffer : shader::PassRole::Forward);
+            prepareDraw(instance, gbuffer ? shader::PassRole::GBuffer : shader::PassRole::Forward);
     }
     if (!pathTracing && !self.snapshot.areaLights.empty())
     {
         DrawPacket draw;
-        draw.pipeline = self.AreaEmitterPipeline(deferred, cameraDepthFormat);
+        draw.pipeline = self.AreaEmitterPipeline(gbuffer, cameraDepthFormat);
         draw.vertices = importBuffer(self.areaVertices, "AreaLight.Vertices", rhi::State::Vertex);
         draw.count = static_cast<uint32_t>(self.snapshot.areaLights.size()) * 6;
         draw.buffers = {
@@ -2602,7 +2606,7 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
              importBuffer(frameConstants.area.buffer, "AreaLight.Data", rhi::State::HostWrite),
              rendergraph::Use::Uniform,
              {frameConstants.area.offset, frameConstants.area.size}}};
-        (deferred ? frame.gbuffer : frame.opaque).push_back(std::move(draw));
+        (gbuffer ? frame.gbuffer : frame.opaque).push_back(std::move(draw));
     }
     if (indexed)
     {

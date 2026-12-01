@@ -206,6 +206,8 @@ int main(int argc, char** argv)
                                              RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
                                                  RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
         renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
+                                             RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS);
+        renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
                                              RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
         renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY,
                                              RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
@@ -225,6 +227,9 @@ int main(int argc, char** argv)
                                                          RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
             },
             "on the empty base");
+        Fails([] { renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_FORWARD,
+                                                        RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS); },
+              "require the empty base");
         Fails([] { renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY, 1u << 31); },
               "Unknown project pipeline requirement");
         Fails(
@@ -638,6 +643,30 @@ RWTexture2D<float4> Output : register(u0);
                 Require(std::abs(pixel[0] - .1f) < 1e-5f && std::abs(pixel[2] - .6f) < 1e-5f,
                         "Independent node settings did not reach the output");
                 settings.projectSettings.reset();
+                renderer.SelectPipeline("test.gbuffer-only", settings);
+                renderer.ValidateOptions(settings);
+                const auto onlyGBuffer = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                         false, {}, settings);
+                runtime->Wait(onlyGBuffer.completion);
+                Require(std::ranges::any_of(onlyGBuffer.graphSnapshot->passes, [](const auto& pass)
+                                            { return pass.name == "Deferred.GBuffer" && pass.live; }),
+                        "GBuffer-only project did not execute GBuffer");
+                Require(std::ranges::none_of(onlyGBuffer.graphSnapshot->passes, [](const auto& pass)
+                                             { return pass.name == "Deferred.Lighting" && pass.live; }),
+                        "GBuffer-only project executed Deferred lighting");
+                const auto onlyGBufferBytes = onlyGBuffer.sceneHdr->Map();
+                const std::vector<std::byte> onlyGBufferCopy(onlyGBufferBytes.begin(),
+                                                            onlyGBufferBytes.end());
+                renderer.SelectPipeline("test.gbuffer-reference", settings);
+                const auto referenceGBuffer = renderer.Render(color, rhi::State::CopySource,
+                                                              nullptr, false, {}, settings);
+                runtime->Wait(referenceGBuffer.completion);
+                const auto referenceBytes = referenceGBuffer.sceneHdr->Map();
+                const auto gbufferPitch = rhi::TextureRowPitch(40, rhi::Format::Rgba32Float);
+                for (size_t row = 0; row < 40; ++row)
+                    Require(std::memcmp(onlyGBufferCopy.data() + row * gbufferPitch,
+                                        referenceBytes.data() + row * gbufferPitch, 40 * 16) == 0,
+                            "Independent GBuffer differs from Deferred GBuffer");
                 renderer.SelectPipeline("test.deferred", settings);
                 Require(settings.pipeline == renderer::PipelineType::Deferred,
                         "Deferred project base did not resolve");
@@ -1076,6 +1105,7 @@ RWTexture2D<float4> Output : register(u0);
                                         "test.composed-raytracing", "test.composed-reflection",
                                         "test.deferred", "test.empty",
                                         "test.empty-ray", "test.empty-surface", "test.failure",
+                                        "test.gbuffer-only", "test.gbuffer-reference",
                                         "test.history", "test.history-other",
                                         "test.history-unpublished", "test.hot", "test.no-output",
                                         "test.pathtracing", "test.raytracing", "test.state",

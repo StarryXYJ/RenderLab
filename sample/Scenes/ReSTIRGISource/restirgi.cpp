@@ -384,7 +384,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
          RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.direct", RENDERLAB_PROJECT_EMPTY,
      renderlab::restir::BuildDirect, nullptr,
-     RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
+     RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS | RENDERLAB_PROJECT_REQUIRE_SCENE_ACCELERATION |
          RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.di", RENDERLAB_PROJECT_EMPTY,
      BuildScene<true, false>, nullptr,
