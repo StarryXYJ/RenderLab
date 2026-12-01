@@ -157,8 +157,8 @@ int32_t BuildComposedForward(void*, void* opaqueContext, char* error, uint32_t c
             CreatePipeline(PipelineType::Custom)
                 .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
                 .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
-                .AddFeature(std::make_shared<OpaqueFeature>(), RenderStage::AfterOpaque)
-                .AddFeature(std::make_shared<TransparentFeature>(), RenderStage::AfterTransparent)
+                .AddBuiltinStage(BuiltinStage::ForwardOpaque)
+                .AddBuiltinStage(BuiltinStage::Transparent)
                 .Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("CameraColor");
@@ -171,6 +171,18 @@ int32_t BuildComposedForward(void*, void* opaqueContext, char* error, uint32_t c
         return 1;
     }
 }
+class MarkerFeature final : public renderlab::renderer::RenderFeature
+{
+public:
+    MarkerFeature() : RenderFeature("Project.Marker", {"Deferred.GBuffer"}) {}
+    void Build(renderlab::rendergraph::Graph& graph,
+               const renderlab::renderer::RenderFrame&) override
+    {
+        auto pass = graph.AddComputePass("Project.Marker");
+        pass.SideEffect();
+        pass.Execute([](renderlab::rendergraph::ComputeContext&) {});
+    }
+};
 int32_t BuildComposedDeferred(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
@@ -181,11 +193,35 @@ int32_t BuildComposedDeferred(void*, void* opaqueContext, char* error, uint32_t 
             CreatePipeline(PipelineType::Custom)
                 .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
                 .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
-                .AddFeature(std::make_shared<GBufferFeature>(), RenderStage::AfterOpaque)
-                .AddFeature(std::make_shared<DeferredLightingFeature>(),
-                            RenderStage::BeforeTransparent)
-                .AddFeature(std::make_shared<TransparentFeature>("Deferred.Lighting"),
-                            RenderStage::AfterTransparent)
+                .AddBuiltinStage(BuiltinStage::GBuffer)
+                .AddBuiltinStage(BuiltinStage::DeferredLighting)
+                .AddBuiltinStage(BuiltinStage::Transparent, "Deferred.Lighting")
+                .Create();
+        pipeline.Build(context.Graph(), context.Frame());
+        context.SetOutput("CameraColor");
+        return 0;
+    }
+    catch (const std::exception& failure)
+    {
+        if (error && capacity)
+            std::snprintf(error, capacity, "%s", failure.what());
+        return 1;
+    }
+}
+int32_t BuildComposedDeferredMarker(void*, void* opaqueContext, char* error, uint32_t capacity)
+{
+    try
+    {
+        using namespace renderlab::renderer;
+        auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
+        auto pipeline =
+            CreatePipeline(PipelineType::Custom)
+                .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
+                .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
+                .AddBuiltinStage(BuiltinStage::GBuffer)
+                .AddFeature(std::make_shared<MarkerFeature>(), RenderStage::AfterOpaque)
+                .AddBuiltinStage(BuiltinStage::DeferredLighting)
+                .AddBuiltinStage(BuiltinStage::Transparent, "Deferred.Lighting")
                 .Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("CameraColor");
@@ -208,14 +244,11 @@ int32_t BuildComposedRayTracing(void*, void* opaqueContext, char* error, uint32_
             CreatePipeline(PipelineType::Custom)
                 .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
                 .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
-                .AddFeature(std::make_shared<GBufferFeature>(), RenderStage::AfterOpaque)
-                .AddFeature(std::make_shared<RayQueryShadowFeature>(), RenderStage::AfterOpaque)
-                .AddFeature(std::make_shared<DeferredLightingFeature>(),
-                            RenderStage::BeforeTransparent)
-                .AddFeature(std::make_shared<RayReflectionFeature>(),
-                            RenderStage::BeforeTransparent)
-                .AddFeature(std::make_shared<TransparentFeature>("RayTracing.Reflections"),
-                            RenderStage::AfterTransparent)
+                .AddBuiltinStage(BuiltinStage::GBuffer)
+                .AddBuiltinStage(BuiltinStage::RayShadows)
+                .AddBuiltinStage(BuiltinStage::DeferredLighting)
+                .AddBuiltinStage(BuiltinStage::RayReflections)
+                .AddBuiltinStage(BuiltinStage::Transparent, "RayTracing.Reflections")
                 .Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("CameraColor");
@@ -238,13 +271,10 @@ int32_t BuildComposedReflection(void*, void* opaqueContext, char* error, uint32_
             CreatePipeline(PipelineType::Custom)
                 .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
                 .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
-                .AddFeature(std::make_shared<GBufferFeature>(), RenderStage::AfterOpaque)
-                .AddFeature(std::make_shared<DeferredLightingFeature>(),
-                            RenderStage::BeforeTransparent)
-                .AddFeature(std::make_shared<RayReflectionFeature>(),
-                            RenderStage::BeforeTransparent)
-                .AddFeature(std::make_shared<TransparentFeature>("RayTracing.Reflections"),
-                            RenderStage::AfterTransparent)
+                .AddBuiltinStage(BuiltinStage::GBuffer)
+                .AddBuiltinStage(BuiltinStage::DeferredLighting)
+                .AddBuiltinStage(BuiltinStage::RayReflections)
+                .AddBuiltinStage(BuiltinStage::Transparent, "RayTracing.Reflections")
                 .Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("CameraColor");
@@ -265,10 +295,9 @@ int32_t BuildComposedPath(void*, void* opaqueContext, char* error, uint32_t capa
         auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
         auto pipeline =
             CreatePipeline(PipelineType::Custom)
-                .AddFeature(std::make_shared<PathTraceFeature>(), RenderStage::AfterOpaque)
-                .AddFeature(std::make_shared<PathAccumulateFeature>(),
-                            RenderStage::BeforeTransparent)
-                .AddFeature(std::make_shared<PathDisplayFeature>(), RenderStage::AfterTransparent)
+                .AddBuiltinStage(BuiltinStage::PathTrace)
+                .AddBuiltinStage(BuiltinStage::PathAccumulate)
+                .AddBuiltinStage(BuiltinStage::PathDisplay)
                 .Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("PathTracing.DisplayRadiance");
@@ -596,6 +625,8 @@ const rl_project_pipeline_builder_v1 builders[] = {
      BuildComposedForward, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-deferred", RENDERLAB_PROJECT_EMPTY,
      BuildComposedDeferred, nullptr, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS},
+    {sizeof(rl_project_pipeline_builder_v1), "test.composed-deferred-marker", RENDERLAB_PROJECT_EMPTY,
+     BuildComposedDeferredMarker, nullptr, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-raytracing", RENDERLAB_PROJECT_EMPTY,
      BuildComposedRayTracing, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS |

@@ -93,7 +93,12 @@ Compute 入口并创建管线：传入完整源码路径、入口名和显式绑
 空基底项目可以链接 `renderlab_renderer`，创建 `CreatePipeline(PipelineType::Custom)`，
 显式加入现有 `ShadowFeature`、`AreaShadowFeature`、`OpaqueFeature` 和
 `TransparentFeature`，再以本帧 Graph 和 Frame 构图，输出 `CameraColor`。
-`example.composed-forward` 使用与内置 Forward 相同的 Feature。空基底目前沿用宿主
+`example.composed-forward` 使用与内置 Forward 相同的 Feature。项目也可通过
+`RenderPipelineBuilder::AddBuiltinStage` 单独注册 Forward 不透明、GBuffer、光追阴影、
+Deferred 照明、反射、透明和路径追踪的追踪/累积/显示阶段，沿用内置管线的阶段顺序；
+透明阶段可传入前驱 Feature 名称。它不会自动添加其他阶段或准备帧输入，缺失 Feature
+依赖仍由 `Create()` 诊断；项目继续声明准备需求并可通过 `AddFeature` 插入自有阶段。
+空基底目前沿用宿主
 的 Forward 帧准备，因此此例尚不代表准备工作已按各阶段独立请求。
 
 `RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS` 可在空基底中仅请求 GBuffer 绘制输入，

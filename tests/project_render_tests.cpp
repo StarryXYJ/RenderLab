@@ -195,6 +195,16 @@ int main(int argc, char** argv)
                     .Create();
             },
             "Missing render feature dependency");
+        Fails([] { (void)renderer::CreatePipeline(renderer::PipelineType::Custom)
+                              .AddBuiltinStage(static_cast<renderer::BuiltinStage>(999)); },
+              "Unknown built-in render stage");
+        Fails([] { (void)renderer::CreatePipeline(renderer::PipelineType::Custom)
+                              .AddBuiltinStage(renderer::BuiltinStage::GBuffer, "unexpected"); },
+              "Only transparent stage accepts");
+        Fails([] { (void)renderer::CreatePipeline(renderer::PipelineType::Custom)
+                              .AddBuiltinStage(renderer::BuiltinStage::DeferredLighting)
+                              .Create(); },
+              "Missing render feature dependency");
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
         renderer::ValidateProjectRequirements(32, false, false, false);
@@ -507,6 +517,21 @@ RWTexture2D<float4> Output : register(u1);
                 const auto deferredPixels = builtinDeferred.sceneHdr->Map();
                 const std::vector<std::byte> deferredCopy(deferredPixels.begin(),
                                                           deferredPixels.end());
+                renderer.SelectPipeline("test.composed-deferred-marker", settings);
+                const auto markerFrame = renderer.Render(color, rhi::State::CopySource, nullptr,
+                                                         false, {}, settings);
+                runtime->Wait(markerFrame.completion);
+                const auto& markerPasses = markerFrame.graphSnapshot->passes;
+                const auto marker = std::ranges::find_if(markerPasses, [](const auto& pass)
+                                                          { return pass.name == "Project.Marker"; });
+                const auto gbufferStage = std::ranges::find_if(markerPasses, [](const auto& pass)
+                                                                { return pass.name == "Deferred.GBuffer"; });
+                const auto lightingStage = std::ranges::find_if(markerPasses, [](const auto& pass)
+                                                                 { return pass.name == "Deferred.Lighting"; });
+                Require(marker != markerPasses.end() && gbufferStage != markerPasses.end() &&
+                            lightingStage != markerPasses.end() && marker->live &&
+                            gbufferStage < marker && marker < lightingStage,
+                        "Custom stage was not inserted between GBuffer and lighting");
                 renderer.SelectPipeline("test.composed-deferred", settings);
                 renderer.ValidateOptions(settings);
                 const auto composedDeferred =
@@ -1101,7 +1126,7 @@ RWTexture2D<float4> Output : register(u0);
                                 described.ProjectPipelines() ==
                                     std::vector<std::string>{
                                         "test.blue", "test.composed-deferred",
-                                        "test.composed-forward", "test.composed-path",
+                                        "test.composed-deferred-marker", "test.composed-forward", "test.composed-path",
                                         "test.composed-raytracing", "test.composed-reflection",
                                         "test.deferred", "test.empty",
                                         "test.empty-ray", "test.empty-surface", "test.failure",

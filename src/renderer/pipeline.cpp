@@ -54,6 +54,36 @@ RenderPipelineBuilder& RenderPipelineBuilder::AddFeature(std::shared_ptr<RenderF
     }
     return Append(std::move(feature), order);
 }
+RenderPipelineBuilder& RenderPipelineBuilder::AddBuiltinStage(BuiltinStage stage,
+                                                              std::string dependency)
+{
+    if (stage != BuiltinStage::Transparent && !dependency.empty())
+        throw std::invalid_argument("Only transparent stage accepts a dependency override");
+    switch (stage)
+    {
+    case BuiltinStage::ForwardOpaque:
+        return Append(std::make_shared<OpaqueFeature>(), 1);
+    case BuiltinStage::GBuffer:
+        return Append(std::make_shared<GBufferFeature>(), 1);
+    case BuiltinStage::RayShadows:
+        return Append(std::make_shared<RayQueryShadowFeature>(), 2);
+    case BuiltinStage::DeferredLighting:
+        return Append(std::make_shared<DeferredLightingFeature>(), 3);
+    case BuiltinStage::RayReflections:
+        return Append(std::make_shared<RayReflectionFeature>(), 4);
+    case BuiltinStage::Transparent:
+        if (dependency.empty())
+            dependency = "Forward.Opaque";
+        return Append(std::make_shared<TransparentFeature>(std::move(dependency)), 5);
+    case BuiltinStage::PathTrace:
+        return Append(std::make_shared<PathTraceFeature>(), 1);
+    case BuiltinStage::PathAccumulate:
+        return Append(std::make_shared<PathAccumulateFeature>(), 3);
+    case BuiltinStage::PathDisplay:
+        return Append(std::make_shared<PathDisplayFeature>(), 5);
+    }
+    throw std::invalid_argument("Unknown built-in render stage");
+}
 void RenderPipeline::Build(rendergraph::Graph& graph, const RenderFrame& frame) const
 {
     std::vector<rendergraph::PassHandle> previous;
@@ -137,13 +167,13 @@ RenderPipelineBuilder CreatePipeline(PipelineType type, PipelineOptions options)
     RenderPipelineBuilder pipeline;
     if (type == PipelineType::Forward)
     {
-        pipeline.Append(std::make_shared<OpaqueFeature>(), 1);
+        pipeline.AddBuiltinStage(BuiltinStage::ForwardOpaque);
         if (options.copyOpaqueColor)
             pipeline.Append(
                 std::make_shared<ColorSnapshotFeature>("CameraColor", "OpaqueColor",
                                                        std::vector<std::string>{"Forward.Opaque"}),
                 3);
-        pipeline.Append(std::make_shared<TransparentFeature>(), 5);
+        pipeline.AddBuiltinStage(BuiltinStage::Transparent);
         if (options.copyAfterTransparentColor)
             pipeline.Append(std::make_shared<ColorSnapshotFeature>(
                                 "CameraColor", "AfterTransparentColor",
@@ -152,22 +182,21 @@ RenderPipelineBuilder CreatePipeline(PipelineType type, PipelineOptions options)
     }
     else if (type == PipelineType::Deferred || type == PipelineType::RayTracing)
     {
-        pipeline.Append(std::make_shared<GBufferFeature>(), 1);
+        pipeline.AddBuiltinStage(BuiltinStage::GBuffer);
         if (type == PipelineType::RayTracing)
-            pipeline.Append(std::make_shared<RayQueryShadowFeature>(), 2);
-        pipeline.Append(std::make_shared<DeferredLightingFeature>(), 3);
+            pipeline.AddBuiltinStage(BuiltinStage::RayShadows);
+        pipeline.AddBuiltinStage(BuiltinStage::DeferredLighting);
         if (type == PipelineType::RayTracing)
-            pipeline.Append(std::make_shared<RayReflectionFeature>(), 4);
-        pipeline.Append(std::make_shared<TransparentFeature>(type == PipelineType::RayTracing
-                                                                 ? "RayTracing.Reflections"
-                                                                 : "Deferred.Lighting"),
-                        5);
+            pipeline.AddBuiltinStage(BuiltinStage::RayReflections);
+        pipeline.AddBuiltinStage(BuiltinStage::Transparent,
+                                 type == PipelineType::RayTracing ? "RayTracing.Reflections"
+                                                                  : "Deferred.Lighting");
     }
     else if (type == PipelineType::PathTracing)
     {
-        pipeline.Append(std::make_shared<PathTraceFeature>(), 1);
-        pipeline.Append(std::make_shared<PathAccumulateFeature>(), 3);
-        pipeline.Append(std::make_shared<PathDisplayFeature>(), 5);
+        pipeline.AddBuiltinStage(BuiltinStage::PathTrace);
+        pipeline.AddBuiltinStage(BuiltinStage::PathAccumulate);
+        pipeline.AddBuiltinStage(BuiltinStage::PathDisplay);
     }
     return pipeline;
 }

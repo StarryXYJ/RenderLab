@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,19 @@ enum class RenderStage
     BeforeTransparent,
     AfterTransparent,
     AfterRendering
+};
+/// Individual reusable built-in stages; selecting one never inserts another stage.
+enum class BuiltinStage
+{
+    ForwardOpaque,
+    GBuffer,
+    RayShadows,
+    DeferredLighting,
+    RayReflections,
+    Transparent,
+    PathTrace,
+    PathAccumulate,
+    PathDisplay
 };
 struct PipelineOptions
 {
@@ -52,6 +66,8 @@ public:
     RenderPipelineBuilder() = default;
     RenderPipelineBuilder& AddFeature(std::shared_ptr<RenderFeature> feature);
     RenderPipelineBuilder& AddFeature(std::shared_ptr<RenderFeature> feature, RenderStage stage);
+    /// Add one built-in stage at its standard order. Transparent requires its predecessor name.
+    RenderPipelineBuilder& AddBuiltinStage(BuiltinStage stage, std::string dependency = {});
     RenderPipeline Create() const;
 
 private:
