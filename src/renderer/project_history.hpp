@@ -189,16 +189,18 @@ public:
                        old.accelerationStructureStorage == desc.accelerationStructureStorage &&
                        old.shaderTable == desc.shaderTable;
             };
-            if (!compatible(candidate.buffers[0]) || !compatible(candidate.buffers[1]) ||
-                candidate.revision != revision)
+            if (!compatible(candidate.buffers[0]) || !compatible(candidate.buffers[1]))
             {
                 candidate = {};
-                candidate.revision = revision;
                 desc.name = "ProjectHistory";
                 candidate.buffers[0] = runtime_.CreateBuffer(desc);
                 candidate.buffers[1] = runtime_.CreateBuffer(desc);
             }
+            // Keep the last committed slot untouched until this candidate is submitted.
+            // An old revision is not readable, but its other slot can be written safely.
             const auto write = candidate.valid ? 1u - candidate.index : 0u;
+            const bool previousValid = candidate.valid && candidate.revision == revision;
+            candidate.revision = revision;
             const auto prefix = "ProjectHistoryBuffer." + std::to_string(pendingBuffers_.size());
             ProjectHistoryBuffer result;
             result.currentName = prefix + ".Current";
@@ -210,8 +212,8 @@ public:
                      candidate.initialized[slot], candidate.completion[slot]});
             };
             result.current = import(write, result.currentName);
-            result.previousValid = candidate.valid;
-            if (candidate.valid)
+            result.previousValid = previousValid;
+            if (previousValid)
             {
                 result.previousName = prefix + ".Previous";
                 result.previous = import(candidate.index, result.previousName);

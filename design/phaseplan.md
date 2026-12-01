@@ -4,6 +4,10 @@
 
 ## 当前状态
 
+- CPU 性能与 ReSTIR 历史 IN_PROGRESS（2026 年 12 月 1 日）：
+  - 历史 Buffer 子项 DONE：同描述版本变化时复用非当前槽并保留旧成功帧和完成点。Release RTX 5060 的 DX12/Vulkan project_render 与 restirgi_history 各 2/2；新增检查覆盖分配次数、失败/尺寸变更回滚、连续 16 帧版本变化及在途数据。运动窗口帧率及多设备尚未实测，契约见 [项目模块](../docs/project-modules.md)。
+  - Gallery 静止 CPU 探针：DX12 Release、960×540、120 帧、预热 30 帧、validation off、CPU profiling on；场景准备均值 1.076 ms、RHI Buffer 创建 0.452 ms/帧和 3 次/帧，短测含探针开销且非窗口 FPS。继续调查项目上传分配与材质准备，前后对照并验证；缺乏证据的候选只记录分析。
+
 - CPU Profiler DONE（2026 年 12 月 1 日）：Profiler 的 GPU Pass、CPU、Frame details 共用外层滚动；独立开关采集场景准备、管线建图及材质调用墙钟分段，显示选中帧和有界快照均值。Release 原生/托管构建、editor.input、托管测试 75/75（后续 CPU 解析专项 4/4）及 DX12/Vulkan Editor 自检通过，覆盖开关和帧归属。尚未人工验证各面板尺寸下的视觉布局、性能开销及逐 Feature 建图；并非函数级采样。操作与区间见 [工作台](../docs/editor-workbench.md#profiler-dock)。
 
 - VS 一键启动及项目构建 DONE（2026 年 12 月 1 日）：VS 统一脚本构建 Editor，修复 Debug/Release 恢复配置冲突、Ninja 缺失规则及空头文件依赖；项目通过清单独立声明打开时构建和 C++ 热更新，ReSTIR GI 在对应配置生成候选 DLL，首帧失败恢复，关闭时取消构建。Debug/Release 托管测试各 74/74，MSBuild 模拟 VS 两配置构建及切换通过；RTX 5060 Debug DX12/Vulkan 和 Release DX12 隔离 Editor 加载 ReSTIR GI，验证错误及关闭资源残留为零。共享头文件修改使宿主和项目重编，运行中 C++ 修改触发重载并正常关闭，关闭期间构建进程退出。隐藏窗口计时短测有两次未产生帧而超时，另多次通过，原因未定位；真实 VS F5 和 File/Open 人工交互未操作。ReSTIR HLSL 热更新及共享引擎 SDK 未实现。

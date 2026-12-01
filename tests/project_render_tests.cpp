@@ -453,11 +453,17 @@ RWTexture2D<float4> Output : register(u1);
             {
                 renderer::ProjectHistoryStore store;
                 rendergraph::Pool pool(*runtime);
+                runtime->SetCpuProfiling(true);
+                uint64_t lastHistoryBufferCreates = 0;
                 auto frame = [&](uint32_t value, uint64_t revision, bool cancel)
                 {
                     rendergraph::Graph graph;
                     renderer::ProjectHistoryFrame history(store, graph, *runtime, "test", "view");
+                    const auto before = runtime->GetCpuProfile();
                     const auto buffer = history.AcquireBuffer("node", "reservoir", {16}, revision);
+                    lastHistoryBufferCreates = rhi::Difference(runtime->GetCpuProfile(), before)
+                                                   [size_t(rhi::CpuOperation::BufferCreate)]
+                                                       .calls;
                     if (cancel)
                         return std::pair{buffer.previousValid, 0u};
                     auto upload =
@@ -495,12 +501,15 @@ RWTexture2D<float4> Output : register(u1);
                     return std::pair{buffer.previousValid, previous};
                 };
                 Require(!frame(11, 0, false).first, "First buffer history must be cold");
+                Require(lastHistoryBufferCreates == 2, "Initial history must allocate two buffers");
                 Require(frame(22, 0, false) == std::pair{true, 11u},
                         "Buffer history lost previous data");
                 Require(!frame(99, 1, true).first, "Changed revision should be cold");
+                Require(lastHistoryBufferCreates == 0, "Cancelled revision allocated history buffers");
                 Require(frame(33, 0, false) == std::pair{true, 22u},
                         "Cancelled frame changed buffer history");
                 Require(!frame(44, 1, false).first, "Buffer revision did not reset history");
+                Require(lastHistoryBufferCreates == 0, "Revision change allocated history buffers");
                 Require(frame(55, 1, false) == std::pair{true, 44u},
                         "Reset buffer did not persist");
                 {
@@ -518,6 +527,45 @@ RWTexture2D<float4> Output : register(u1);
                 }
                 Require(frame(66, 1, false) == std::pair{true, 55u},
                         "Rejected buffer frame changed history");
+                {
+                    rendergraph::Graph graph;
+                    renderer::ProjectHistoryFrame history(store, graph, *runtime, "test", "view");
+                    const auto before = runtime->GetCpuProfile();
+                    const auto resized = history.AcquireBuffer("node", "reservoir", {32}, 1);
+                    const auto count = rhi::Difference(runtime->GetCpuProfile(), before)
+                                           [size_t(rhi::CpuOperation::BufferCreate)]
+                                               .calls;
+                    Require(!resized.previousValid && count == 2,
+                            "Resized history must allocate a cold pair");
+                }
+                Require(frame(77, 1, false) == std::pair{true, 66u},
+                        "Cancelled resize changed buffer history");
+                for (uint32_t revision = 100; revision != 116; ++revision)
+                {
+                    rendergraph::Graph graph;
+                    renderer::ProjectHistoryFrame history(store, graph, *runtime, "test", "view");
+                    const auto before = runtime->GetCpuProfile();
+                    const auto buffer = history.AcquireBuffer("node", "reservoir", {16}, revision);
+                    Require(!buffer.previousValid &&
+                                rhi::Difference(runtime->GetCpuProfile(), before)
+                                        [size_t(rhi::CpuOperation::BufferCreate)].calls == 0,
+                            "In-flight revision reset allocated or exposed old history");
+                    auto upload = runtime->CreateBuffer({16, rhi::Memory::Upload, "history upload"});
+                    std::memcpy(upload->Map().data(), &revision, sizeof(revision));
+                    auto input = graph.ImportBuffer("input", upload, {rhi::State::HostWrite, true});
+                    auto write = graph.AddCopyPass("write history");
+                    write.ReadBuffer(input);
+                    const auto written = write.WriteBuffer(buffer.current);
+                    write.Execute([=](rendergraph::CopyContext& context)
+                                  { context.Copy(input, written, 16); });
+                    history.Publish(written);
+                    graph.Compile();
+                    const auto submission = graph.Execute(pool);
+                    history.Commit(submission.completion);
+                }
+                Require(frame(123, 115, false) == std::pair{true, 115u},
+                        "In-flight revision reset lost the final history");
+                runtime->SetCpuProfiling(false);
                 runtime->WaitIdle();
             }
             {
