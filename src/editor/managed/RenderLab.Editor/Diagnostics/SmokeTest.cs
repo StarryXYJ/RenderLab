@@ -547,14 +547,14 @@ internal sealed class SmokeTest
                     window.Docks.Show("Profiler");
                     var profileConfig = window.ViewportService.EditableConfig;
                     profileConfig.Submission = 3; profileConfig.Pipeline = 2; profileConfig.Continuous = 1;
-                    profileConfig.Profiling = 1; profileConfig.Flags &= ~32u;
+                    profileConfig.Profiling = 1; profileConfig.Flags = (profileConfig.Flags & ~32u) | 128u;
                     window.ViewportService.Submit(profileConfig);
                     break;
                 case 35:
                     if (window.ViewportService.Configuration.Status != 2 || window.ViewportService.Configuration.Applied.Submission != 3 ||
                         window.ProfilerModel.Current is not { } profile || profile.Graph.Config != stats.ConfigRevision ||
                         profile.Graph.Config != window.ViewportService.Configuration.AppliedId) { --stage; break; }
-                    Require(window.GetVisualDescendants().OfType<ProfilerView>().Any() && profile.Passes.Any(p => p.Indirect > 0) && profile.GpuVisible is null,
+                    Require(window.GetVisualDescendants().OfType<ProfilerView>().Any() && profile.Passes.Any(p => p.Indirect > 0) && profile.GpuVisible is null && profile.CpuDetail is { Length: 6 },
                         "Profiler did not mount actual indirect counts or fabricated GPU visibility.");
                     window.ProfilerModel.GpuReadback = true;
                     break;
@@ -564,7 +564,7 @@ internal sealed class SmokeTest
                     savedFrames = readback.Graph.Frame;
                     window.ProfilerModel.Frozen = true;
                     var noTiming = window.ViewportService.EditableConfig;
-                    noTiming.Profiling = 0; noTiming.Flags &= ~32u;
+                    noTiming.Profiling = 0; noTiming.Flags &= ~160u;
                     window.ViewportService.Submit(noTiming);
                     break;
                 case 37:
@@ -581,7 +581,7 @@ internal sealed class SmokeTest
                     break;
                 case 38:
                     if (window.ProfilerModel.Current is not { } disabled || disabled.Graph.Config != stats.ConfigRevision || disabled.TimingEnabled) { --stage; break; }
-                    Require(!disabled.ReadbackEnabled && disabled.GpuVisible is null && disabled.Passes.All(p => p.Gpu == "N/A"),
+                    Require(!disabled.ReadbackEnabled && disabled.GpuVisible is null && disabled.CpuDetail is null && disabled.Passes.All(p => p.Gpu == "N/A"),
                         "Disabled diagnostics displayed old GPU timing/counts.");
                     window.Docks.CloseDockable(window.Docks.Panel("Profiler"));
                     window.Docks.CloseDockable(window.Docks.Panel("Render Graph"));

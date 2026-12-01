@@ -403,6 +403,18 @@ struct RenderState
             const auto memory = runtime->GetMemoryStats();
             const auto cpu = rhi::Difference(runtime->GetCpuProfile(), cpuBefore);
             observation.data = {
+                {"cpuDetail", result.cpuDiagnostics
+                                  ? nlohmann::json{{"asset", result.assetUpdateNs},
+                                                   {"extract", result.sceneExtractNs},
+                                                   {"environment", result.environmentUpdateNs},
+                                                   {"pipelineBuild", result.pipelineBuildNs},
+                                                   {"material", result.materialPrepareNs},
+                                                   {"other", result.scenePrepareNs -
+                                                                 result.assetUpdateNs -
+                                                                 result.sceneExtractNs -
+                                                                 result.environmentUpdateNs -
+                                                                 result.pipelineBuildNs}}
+                                  : nlohmann::json(nullptr)},
                 {"candidates", snapshot.allInstances.size()},
                 {"cpuVisible", snapshot.cpuVisibilityKnown
                                    ? nlohmann::json(snapshot.instances.size())

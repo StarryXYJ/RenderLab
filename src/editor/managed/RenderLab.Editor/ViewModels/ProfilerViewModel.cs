@@ -23,9 +23,11 @@ public sealed partial class ProfilerViewModel(NativeViewportService service, Ren
     [ObservableProperty] private string frameRate = "Waiting";
     [ObservableProperty] private string intervalLabel = "";
     [ObservableProperty] private string summary = "Waiting for a completed diagnostic frame…", details = "", statistics = "", exportPath = "";
-    [ObservableProperty] private bool frozen, continuous, gpuReadback;
+    [ObservableProperty] private bool frozen, continuous, gpuReadback, cpuDetail;
+    [ObservableProperty] private string cpuDetailText = "CPU detail recording is off.";
     [ObservableProperty] private int selectedFrame = -1;
     [ObservableProperty] private string[] frameChoices = [];
+    partial void OnCpuDetailChanged(bool value) => Configure(c => { c.Flags = value ? c.Flags | 128u : c.Flags & ~128u; return c; });
     partial void OnContinuousChanged(bool value) => Configure(c => { c.Continuous = value ? 1u : 0u; return c; });
     partial void OnGpuReadbackChanged(bool value) => Configure(c => { c.Flags = value ? c.Flags | 32u : c.Flags & ~32u; return c; });
     partial void OnSelectedFrameChanged(int value)
@@ -52,7 +54,7 @@ public sealed partial class ProfilerViewModel(NativeViewportService service, Ren
                 Details = "No completed snapshot for this source yet.";
             }
             reflecting = true;
-            Continuous = service.EditableConfig.Continuous != 0; GpuReadback = (service.EditableConfig.Flags & 32) != 0;
+            Continuous = service.EditableConfig.Continuous != 0; GpuReadback = (service.EditableConfig.Flags & 32) != 0; CpuDetail = (service.EditableConfig.Flags & 128) != 0;
             reflecting = false;
             var json = service.ReadSnapshot();
             if (json is not null)
@@ -81,6 +83,15 @@ public sealed partial class ProfilerViewModel(NativeViewportService service, Ren
     {
         Current = snapshot; Summary = snapshot.Summary; Details = snapshot.Details;
         Metrics = snapshot.Metrics;
+        var samples = history.Where(item => item.CpuDetail is not null && item.Graph.Config == snapshot.Graph.Config).Select(item => item.CpuDetail!).ToArray();
+        if (snapshot.CpuDetail is not { } detail) { CpuDetailText = "CPU detail recording is off for this frame."; }
+        else
+        {
+            string[] names = ["Asset update", "Scene extraction", "Environment update", "Pipeline build", "Other scene preparation", "Material validation / prepare (subset)"];
+            CpuDetailText = $"Selected frame / mean of {samples.Length} captured snapshots (ms):\n" +
+                string.Join("\n", names.Select((name, index) => $"{name}: {detail[index]:F3} / {(samples.Length == 0 ? detail[index] : samples.Average(sample => sample[index])):F3}")) +
+                "\nOther includes material and draw preparation; material is a subset of Other. Pipeline build includes project graph construction. CPU wall time.";
+        }
         SourceLabel = $"{snapshot.Graph.Backend.ToUpperInvariant()}  /  Frame {snapshot.Graph.Frame}  /  Config {snapshot.Graph.Config}";
         Passes.Clear(); foreach (var row in snapshot.Passes) { Passes.Add(row); }
     }

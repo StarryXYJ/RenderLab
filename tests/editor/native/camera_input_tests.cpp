@@ -86,6 +86,12 @@ int main()
         editor::ValidateConfig(candidate);
         Require(editor::RenderOptions(candidate, source.light).pathHdrNormalize,
                 "Path HDR normalization flag was not propagated");
+        candidate.flags |= 128;
+        candidate.profiling = 0;
+        editor::ValidateConfig(candidate);
+        const auto cpuOptions = editor::RenderOptions(candidate, source.light);
+        Require(cpuOptions.cpuDiagnostics && !cpuOptions.profile,
+                "CPU detail must be independent of GPU profiling");
         for (uint32_t variant = 0; variant < 6; ++variant)
         {
             candidate = defaults;
@@ -96,7 +102,7 @@ int main()
             if (variant == 2)
                 candidate.shadow_resolution = 192;
             if (variant == 3)
-                candidate.flags = 128;
+                candidate.flags = 256;
             if (variant == 4)
                 candidate.light_x = candidate.light_y = candidate.light_z = 0;
             if (variant == 5)

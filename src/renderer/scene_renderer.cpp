@@ -1550,6 +1550,19 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     const auto environmentEnd = options.cpuDiagnostics ? std::chrono::steady_clock::now()
                                                        : std::chrono::steady_clock::time_point{};
     self.shadowMatrix = FitDirectionalShadow(self.snapshot);
+    uint64_t materialPrepareNs = 0;
+    const auto measureMaterial = [&](auto&& operation)
+    {
+        if (!options.cpuDiagnostics)
+            return operation();
+        const auto start = std::chrono::steady_clock::now();
+        auto value = operation();
+        materialPrepareNs += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - start)
+                .count());
+        return value;
+    };
     std::map<std::string, Impl::MaterialInput> frameMaterials;
     std::map<const Impl::MaterialInput*, material::RenderPolicy> framePolicies;
     const auto materialForFrame = [&](const scene::Instance& instance,
@@ -2393,9 +2406,11 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         if (validated == validatedMaterials.end())
             validated =
                 validatedMaterials
-                    .emplace(&material, self.materials.Validate(material.package, material.asset))
+                    .emplace(&material, measureMaterial([&]
+                    { return self.materials.Validate(material.package, material.asset); }))
                     .first;
-        auto prepared = self.materials.Prepare(validated->second, prepare, resolve);
+        auto prepared = measureMaterial(
+            [&] { return self.materials.Prepare(validated->second, prepare, resolve); });
         self.generations[material.package.get()] = prepared.generation;
         if (indexedDraw)
         {
@@ -2667,9 +2682,12 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
               "CameraDepth", "EnvironmentAtlas", "BrdfLut", "MainLightShadow", "ShadowVisibility",
               "LtcMatrix", "LtcAmplitude", "AreaShadow0", "AreaShadow1", "LocalLighting"})
             prepare.deferredResources.insert(self.deferredLighting->ResourceBinding(pass, name));
-        auto prepared = self.materials.Prepare(
-            self.deferredLighting,
-            material::Create(shader::MaterialTemplate(self.deferredLighting)), prepare);
+        auto prepared = measureMaterial([&]
+        {
+            return self.materials.Prepare(
+                self.deferredLighting,
+                material::Create(shader::MaterialTemplate(self.deferredLighting)), prepare);
+        });
         self.generations[self.deferredLighting.get()] = prepared.generation;
         auto& draw = frame.deferredLighting;
         draw.pipeline = prepared.pipeline;
@@ -2725,6 +2743,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                 {resource.slot, found->second, static_cast<uint32_t>(resource.scope)});
         }
     }
+    const auto pipelineBuildStart = options.cpuDiagnostics ? std::chrono::steady_clock::now()
+                                                           : std::chrono::steady_clock::time_point{};
     if (options.pipeline == PipelineType::PathTracing)
         self.pathTracingPipeline.Build(graph, frame);
     else if (options.pipeline == PipelineType::RayTracing)
@@ -2757,6 +2777,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
                                        std::string(failure.what()));
         }
     }
+    const auto pipelineBuildEnd = options.cpuDiagnostics ? std::chrono::steady_clock::now()
+                                                         : std::chrono::steady_clock::time_point{};
     if (reflections)
     {
         graph.Export(graph.GetTexture(frame.rayTracing.historyRadiance), rhi::State::Sampled);
@@ -2819,9 +2841,12 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
     displayPreparation.constants.clear();
     displayPreparation.deferredResources.insert(
         self.toneMapping->ResourceBinding(displayHandle, "HdrColor"));
-    const auto display = self.materials.Prepare(
-        self.toneMapping, material::Create(shader::MaterialTemplate(self.toneMapping)),
-        displayPreparation);
+    const auto display = measureMaterial([&]
+    {
+        return self.materials.Prepare(
+            self.toneMapping, material::Create(shader::MaterialTemplate(self.toneMapping)),
+            displayPreparation);
+    });
     self.generations[self.toneMapping.get()] = display.generation;
     const auto fullscreen = importBuffer(self.fullscreen, "Display.Triangle", rhi::State::Vertex);
     std::vector<std::pair<rhi::Binding, std::string>> displayBuffers;
@@ -3088,6 +3113,8 @@ SceneReadback SceneRenderer::RenderAttempt(std::shared_ptr<rhi::Texture> target,
         result.assetUpdateNs = ns(extractStart - assetStart);
         result.sceneExtractNs = ns(extractEnd - extractStart);
         result.environmentUpdateNs = ns(environmentEnd - environmentStart);
+        result.pipelineBuildNs = ns(pipelineBuildEnd - pipelineBuildStart);
+        result.materialPrepareNs = materialPrepareNs;
     }
     std::map<std::string, Impl::TemporalHistory::InstanceTransform> nextPathInstances;
     if (pathTracing && frame.rayTracing.temporalPipeline)

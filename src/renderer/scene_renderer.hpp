@@ -146,6 +146,7 @@ struct SceneReadback
     /// Optional subsets of scenePrepareNs; zero/unavailable when cpuDiagnostics is false.
     bool cpuDiagnostics = false;
     uint64_t assetUpdateNs = 0, sceneExtractNs = 0, environmentUpdateNs = 0;
+    uint64_t pipelineBuildNs = 0, materialPrepareNs = 0;
     IndexedSceneStatistics indexedScene;
     IndexedCullDiagnostics culling;
     uint64_t sceneUploadBytes = 0;

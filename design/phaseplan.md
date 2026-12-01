@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- CPU Profiler DONE（2026 年 12 月 1 日）：Profiler 的 GPU Pass、CPU、Frame details 共用外层滚动；独立开关采集场景准备、管线建图及材质调用墙钟分段，显示选中帧和有界快照均值。Release 原生/托管构建、editor.input、托管测试 75/75（后续 CPU 解析专项 4/4）及 DX12/Vulkan Editor 自检通过，覆盖开关和帧归属。尚未人工验证各面板尺寸下的视觉布局、性能开销及逐 Feature 建图；并非函数级采样。操作与区间见 [工作台](../docs/editor-workbench.md#profiler-dock)。
+
 - VS 一键启动及项目构建 DONE（2026 年 12 月 1 日）：VS 统一脚本构建 Editor，修复 Debug/Release 恢复配置冲突、Ninja 缺失规则及空头文件依赖；项目通过清单独立声明打开时构建和 C++ 热更新，ReSTIR GI 在对应配置生成候选 DLL，首帧失败恢复，关闭时取消构建。Debug/Release 托管测试各 74/74，MSBuild 模拟 VS 两配置构建及切换通过；RTX 5060 Debug DX12/Vulkan 和 Release DX12 隔离 Editor 加载 ReSTIR GI，验证错误及关闭资源残留为零。共享头文件修改使宿主和项目重编，运行中 C++ 修改触发重载并正常关闭，关闭期间构建进程退出。隐藏窗口计时短测有两次未产生帧而超时，另多次通过，原因未定位；真实 VS F5 和 File/Open 人工交互未操作。ReSTIR HLSL 热更新及共享引擎 SDK 未实现。
 
 - VS Editor Release 构建修复 DONE（2026 年 12 月 1 日）。Ninja 配置成功后若缺少 `CMakeFiles/rules.ninja`，脚本使用原缓存再生成一次。已在隔离构建中验证恢复、增量编译和持续缺失时的诊断。VS 设计时跳过原生产物检查，常规 Release 构建通过，输出中的 65 个 Shader 和 3 个原生 DLL 哈希核对一致。DX12 Deferred 短测渲染 123 帧，验证错误和关闭后资源残留均为零。原始规则文件缺失的触发原因未能重现。
