@@ -68,7 +68,7 @@ int wmain(int argc, wchar_t** argv)
         }
         Require(GetModuleHandleW(paths[0].filename().c_str()) == nullptr,
                 "Module must unload after registry destruction");
-        Fails([&] { ProjectModules invalid({paths[1]}); }, "ABI");
+        Fails([&] { ProjectModules invalid({paths[1]}); }, "module ABI module=2 host=1");
         Fails([&] { ProjectModules invalid({paths[2]}); }, "Duplicate project node");
         Fails([&] { ProjectModules invalid({paths[3]}); }, "Missing node");
         Fails([&] { ProjectModules invalid({paths[4]}); }, "node descriptor");
@@ -78,8 +78,13 @@ int wmain(int argc, wchar_t** argv)
         Fails([&] { ProjectModules invalid({paths[0], paths[0]}); }, "Duplicate project module");
         Fails([&] { ProjectModules invalid({paths[0].parent_path() / L"missing.dll"}); },
               "Cannot load project module");
-        Fails([&] { ProjectModules invalid({paths[9]}); }, "ABI");
-        Fails([&] { ProjectModules invalid({paths[10]}); }, "ABI");
+        Fails([&] { ProjectModules invalid({paths[9]}); }, "dynamic CRT module=");
+        Fails([&] { ProjectModules invalid({paths[10]}); },
+              "graph ABI module=" + std::to_string(RENDERLAB_PROJECT_GRAPH_ABI - 1) +
+                  " host=" + std::to_string(RENDERLAB_PROJECT_GRAPH_ABI));
+        const auto moduleName = paths[10].generic_u8string();
+        Fails([&] { ProjectModules invalid({paths[10]}); },
+              std::string(moduleName.begin(), moduleName.end()));
         Fails([&] { ProjectModules invalid({paths[11]}); }, "reserved renderlab namespace");
         if (argc == 14)
         {

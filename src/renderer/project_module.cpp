@@ -84,14 +84,42 @@ struct ProjectModules::Impl
             if (!entry)
                 throw std::invalid_argument("Project module entry is missing");
             const auto* module = entry();
-            if (!module || module->size != sizeof(rl_project_module_v1) ||
-                module->abi != RENDERLAB_PROJECT_MODULE_ABI ||
-                module->graph_abi != RENDERLAB_PROJECT_GRAPH_ABI ||
-                module->compiler != _MSC_FULL_VER ||
-                module->iterator_debug != _ITERATOR_DEBUG_LEVEL ||
-                module->dynamic_crt != RENDERLAB_PROJECT_DYNAMIC_CRT ||
-                module->debug_crt != RENDERLAB_PROJECT_DEBUG_CRT)
-                throw std::invalid_argument("Project module ABI or build configuration mismatch");
+            const auto utf8Path = path.generic_u8string();
+            const std::string modulePath(utf8Path.begin(), utf8Path.end());
+            const auto mismatch = [&](const std::string& detail)
+            {
+                return std::invalid_argument(
+                    "Project module ABI or build configuration mismatch: " + modulePath + "; " +
+                    detail +
+                    ". Rebuild the project module with the same RenderLab source, compiler and "
+                    "Debug/Release configuration as the host.");
+            };
+            if (!module)
+                throw mismatch("module descriptor is null");
+            if (module->size != sizeof(rl_project_module_v1))
+                throw mismatch("descriptor size module=" + std::to_string(module->size) +
+                               " host=" + std::to_string(sizeof(rl_project_module_v1)));
+            if (module->abi != RENDERLAB_PROJECT_MODULE_ABI)
+                throw mismatch("module ABI module=" + std::to_string(module->abi) +
+                               " host=" + std::to_string(RENDERLAB_PROJECT_MODULE_ABI));
+            std::string differences;
+            const auto compare = [&](const char* field, uint32_t actual, uint32_t expected)
+            {
+                if (actual != expected)
+                {
+                    if (!differences.empty())
+                        differences += "; ";
+                    differences += std::string(field) + " module=" + std::to_string(actual) +
+                                   " host=" + std::to_string(expected);
+                }
+            };
+            compare("graph ABI", module->graph_abi, RENDERLAB_PROJECT_GRAPH_ABI);
+            compare("MSVC compiler", module->compiler, _MSC_FULL_VER);
+            compare("iterator debug level", module->iterator_debug, _ITERATOR_DEBUG_LEVEL);
+            compare("dynamic CRT", module->dynamic_crt, RENDERLAB_PROJECT_DYNAMIC_CRT);
+            compare("debug CRT", module->debug_crt, RENDERLAB_PROJECT_DEBUG_CRT);
+            if (!differences.empty())
+                throw mismatch(differences);
             if (!modules.insert(Id(module->id)).second)
                 throw std::invalid_argument("Duplicate project module ID");
             if (module->node_count > 256 || (module->node_count && !module->nodes) ||
