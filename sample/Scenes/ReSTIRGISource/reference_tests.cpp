@@ -846,6 +846,129 @@ void CheckComposition(rhi::Runtime& runtime, shader::Target shaderTarget,
     }
 }
 
+void CheckReflectionComposition(rhi::Runtime& runtime, shader::Target target,
+                                const std::filesystem::path& project,
+                                const std::filesystem::path& shaders,
+                                const std::filesystem::path& output)
+{
+    renderer::SceneRenderer renderer(runtime, target, project, shaders, "PathTracingGallery.scene");
+    auto image = runtime.CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
+    auto state = rhi::State::Undefined;
+    const auto initialCamera = renderer.Document().Get(renderer.Document().activeCamera).transform;
+    auto settings = std::make_shared<renderer::ProjectSettings>();
+    settings->version = 1;
+    settings->values = {{"restirgi.sample-seed", 71},
+                        {"restirgi.temporal-reuse", false},
+                        {"restirgi.di-seed", 37},
+                        {"restirgi.di-temporal", false}};
+    renderer::SceneRenderOptions options;
+    options.projectSettings = settings;
+    options.sceneHdrDiagnostics = true;
+    options.captureGraph = true;
+    options.reflectionDenoise = false;
+    options.reflectionTemporal = false;
+    const auto submit = [&]()
+    {
+        auto frame = renderer.Render(image, state, nullptr, false, {}, options);
+        state = rhi::State::CopySource;
+        runtime.Wait(frame.completion);
+        return frame;
+    };
+    renderer.SelectPipeline("restirgi.di-gi", options);
+    options.reflections = false;
+    const auto base = submit();
+    const auto baseline = Read(base.sceneHdr);
+    renderer.SelectPipeline("restirgi.di-gi-reflections", options);
+    const auto disabled = submit();
+    Require(Compare(Read(disabled.sceneHdr), baseline).mse < 1e-12,
+            "Disabled reflections changed DI + GI output");
+    Require(disabled.reflectionSamples == 0, "Disabled reflection reported history samples");
+    options.reflections = true;
+    const auto first = submit();
+    const auto reflected = Read(first.sceneHdr);
+    const auto difference = Compare(reflected, baseline);
+    Require(difference.mse > 1e-9, "Reflections did not change the Gallery image");
+    Require(first.reflectionSamples == 1, "First reflection frame was not cold");
+    for (const auto* name : {"ReSTIRDI.Initial", "RayTracing.Reflection.Trace",
+                             "RayTracing.Reflection.Combine", "ReSTIRGI.IndirectBaseline"})
+        Require(std::ranges::any_of(first.graphSnapshot->passes, [name](const auto& pass)
+                                    { return pass.live && pass.name == name; }),
+                "Combined pipeline is missing a required pass");
+    Require(submit().reflectionSamples == 2, "Reflection history did not accumulate");
+    renderer.Document().MoveCamera({.1f, 0, 0}, {});
+    Require(submit().reflectionSamples == 1, "Camera motion did not reset reflection history");
+    settings->values["restirgi.fail-after-reflections"] = true;
+    bool failed = false;
+    try
+    {
+        (void)submit();
+    }
+    catch (const std::exception& error)
+    {
+        failed =
+            std::string(error.what()).find("intentional failure after reflection construction") !=
+            std::string::npos;
+    }
+    Require(failed, "Failed project frame was not reported");
+    settings->values["restirgi.fail-after-reflections"] = false;
+    Require(submit().reflectionSamples == 2, "Failed frame advanced reflection history");
+    renderer.SelectPipeline("restirgi.di-gi", options);
+    (void)submit();
+    renderer.SelectPipeline("restirgi.di-gi-reflections", options);
+    Require(submit().reflectionSamples == 1, "Pipeline switch retained stale reflection history");
+    // A finite high-sample comparison records scope differences; it is not a proof of no bias.
+    renderer.Document().Get(renderer.Document().activeCamera).transform = initialCamera;
+    renderer.SelectPipeline("renderlab.pathtracing", options);
+    options.captureGraph = false;
+    options.pathSeed = 1001;
+    renderer::SceneReadback reference;
+    for (uint32_t frame = 0; frame < PathFrames; ++frame)
+    {
+        options.sceneHdrDiagnostics = frame + 1 == PathFrames;
+        reference = submit();
+    }
+    Require(reference.reflectionSamples == PathFrames * renderer::PathSamplesPerFrame,
+            "Path reference has an unexpected sample count");
+    const auto path = Read(reference.sceneHdr);
+    Report("Gallery DI+GI", baseline, path);
+    Report("Gallery DI+GI+reflections", reflected, path);
+    // The opaque composite must still feed the existing transparent pass.
+    {
+        renderer::SceneRenderer cornell(runtime, target, project, shaders, "CornellBox.scene");
+        auto& document = cornell.Document();
+        const auto floor =
+            std::ranges::find_if(document.objects, [](const auto& o) { return o.name == "floor"; });
+        Require(floor != document.objects.end(), "Missing transparent fixture floor");
+        auto glass = *floor;
+        glass.id = "c714a345ecd64753a6d43ea657919f80";
+        glass.transform.position = {0, 1.5f, 2};
+        glass.transform.scale = {1, 1, .03f};
+        glass.mesh->materials.begin()->second = "ab5c2950f38e5c4ca9ad267b894b375d";
+        document.objects.push_back(glass);
+        auto outputTexture =
+            runtime.CreateTexture({Width, Height, rhi::Format::Rgba8Srgb, false, true});
+        renderer::SceneRenderOptions testOptions;
+        testOptions.projectSettings = settings;
+        testOptions.sceneHdrDiagnostics = true;
+        testOptions.captureGraph = true;
+        testOptions.reflectionDenoise = false;
+        testOptions.reflectionTemporal = false;
+        cornell.SelectPipeline("restirgi.di-gi-reflections", testOptions);
+        const auto frame =
+            cornell.Render(outputTexture, rhi::State::Undefined, nullptr, false, {}, testOptions);
+        runtime.Wait(frame.completion);
+        (void)Read(frame.sceneHdr);
+        Require(std::ranges::any_of(frame.graphSnapshot->passes, [](const auto& pass)
+                                    { return pass.live && pass.name == "Forward.Transparent"; }),
+                "Combined pipeline lost the transparent pass");
+    }
+    WritePfm(output / "path-reference.pfm", path);
+    WritePfm(output / "di-gi.pfm", baseline);
+    WritePfm(output / "di-gi-reflections.pfm", reflected);
+    std::cout << "Gallery reflection difference_mse=" << difference.mse
+              << " tracked_peak_bytes=" << runtime.GetMemoryStats().highWater << '\n';
+}
+
 struct BudgetFrame
 {
     double totalMs = 0;
@@ -992,7 +1115,7 @@ int main(int argc, char** argv)
         const std::string_view mode = argc == 6 ? argv[5] : "reference";
         Require(mode == "reference" || mode == "reuse" || mode == "performance" ||
                     mode == "direct" || mode == "di-reuse" || mode == "di-performance" ||
-                    mode == "compose" || mode == "compose-performance",
+                    mode == "compose" || mode == "compose-performance" || mode == "reflection",
                 "Unknown comparison mode");
         const std::string_view backend = argv[1];
         Require(backend == "dx12" || backend == "vulkan", "Unknown backend");
@@ -1018,6 +1141,14 @@ int main(int argc, char** argv)
         else
         {
             auto runtime = device->CreateRuntime();
+            if (mode == "reflection")
+            {
+                CheckReflectionComposition(*runtime, shaderTarget, argv[2], argv[3], output);
+                runtime.reset();
+                device->Shutdown();
+                Require(device->GetValidationErrorCount() == 0, "GPU validation errors");
+                return 0;
+            }
             for (std::string_view scene : {"CornellBox.scene", "LightStress.scene"})
             {
                 const auto directory = output / std::filesystem::path(scene).stem();

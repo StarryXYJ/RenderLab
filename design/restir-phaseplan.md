@@ -4,7 +4,7 @@
 
 在现有 ReSTIR 项目中分别估计不透明表面的直接光和一次漫反射间接光。DI 重采样主表面到光源的连接，GI 重采样主表面到次级表面的路径。首版覆盖静态场景和相机运动，沿用项目现有灯数上限。动态物体历史复用、多次间接反弹、间接镜面、透明光传输和更大灯光规模留作后续课题。
 
-**P1–P5 已完成。** 项目提供 Deferred、DI、Deferred + GI 和 DI + GI 四种整图组合，默认使用 Deferred + GI。DI 时域在静止多灯场景中降低了误差和阴影射线开销。以 4096 spp PathTracing 为参考，两场景的 DI + GI 整图误差仍高于相近 GPU 时间的低样本 PathTracing。
+**P1–P5 已完成。** 项目提供 Deferred、DI、Deferred + GI、DI + GI 和后续新增的 DI + GI + Reflections 整图组合，默认使用 Deferred + GI。DI 时域在静止多灯场景中降低了误差和阴影射线开销。以 4096 spp PathTracing 为参考，两场景的 DI + GI 整图误差仍高于相近 GPU 时间的低样本 PathTracing。
 
 ## P1 建立参考与验证 GI 基线
 

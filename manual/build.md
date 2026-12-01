@@ -653,6 +653,9 @@ Editor 的 Project settings 区支持编辑和 Apply；确认生效后保存个�
 | DI | `restirgi.di` | 对最多八盏点灯和两盏矩形灯做 ReSTIR DI，保留其他 Deferred 项 |
 | Deferred + GI | `restirgi.baseline` | 在 Deferred 上叠加一次漫反射间接光 |
 | DI + GI | `restirgi.di-gi` | 组合上述 DI 与 GI，最后绘制透明层 |
+| DI + GI + Reflections | `restirgi.di-gi-reflections` | DI 与 GI 加既有单次镜面光追反射，最后绘制透明层 |
+
+新管线在 Editor 的 Pipeline 列表按 `restirgi.di-gi-reflections` 选择；Render Settings 的 Reflections 可关闭镜面阶段，关闭时退回相同条件的 DI + GI 输出。它需要加速结构、Ray Query 和 Ray Tracing Pipeline；不满足设备能力时明确拒绝。镜面阶段替换已有环境镜面项，粗糙表面保留部分 IBL；透明物体仍在合成后用 Forward 绘制。原默认 `restirgi.baseline` 不变。
 
 `restirgi.direct` 单独显示 DI 估计的局部直接光，便于与逐灯参考对照。整图 DI 默认开启时域复用，空间复用默认关闭。GI 默认复用静止视图历史，每像素每帧生成四个候选。间接光的次级求值覆盖方向光、最多两盏矩形灯和命中表面的发光。环境未命中、间接点光、镜面和多次漫反射仍有整图误差。
 

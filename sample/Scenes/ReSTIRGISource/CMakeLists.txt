@@ -65,6 +65,10 @@ if(BUILD_TESTING)
             add_test(NAME gpu.${backend}.restirdi_reuse COMMAND restirgi_reference_tests
                 ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
                 "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restirdi-reuse-${backend}" di-reuse)
+            add_test(NAME gpu.${backend}.restir_reflection COMMAND restirgi_reference_tests
+                ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
+                "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restir-reflection-${backend}" reflection)
+            set_tests_properties(gpu.${backend}.restir_reflection PROPERTIES LABELS gpu RUN_SERIAL TRUE TIMEOUT 180)
             add_test(NAME gpu.${backend}.restir_composition COMMAND restirgi_reference_tests
                 ${backend} "${CMAKE_CURRENT_SOURCE_DIR}/../ReSTIRGI.rlproject"
                 "${CMAKE_SOURCE_DIR}/shaders" "${CMAKE_BINARY_DIR}/restir-composition-${backend}" compose)

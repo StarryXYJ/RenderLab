@@ -9,6 +9,7 @@
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_ray_scene.hpp"
 #include "renderer/project_settings.hpp"
+#include "renderer/raytracing.hpp"
 #include "rendergraph/graph.hpp"
 #include "rhi/runtime.hpp"
 
@@ -324,7 +325,7 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
     return parameters.mode[1] != 0 || parameters.options[3] != 0;
 }
 
-template <bool Direct, bool Indirect>
+template <bool Direct, bool Indirect, bool Reflections = false>
 int32_t BuildScene(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     return renderlab::renderer::InvokeProjectPipeline(error, capacity, [&]() -> int32_t
@@ -340,6 +341,13 @@ int32_t BuildScene(void*, void* opaqueContext, char* error, uint32_t capacity)
         if constexpr (Direct)
             renderlab::restir::AddDirect(context, true);
         DeferredLightingFeature().Build(graph, frame);
+        if constexpr (Reflections)
+        {
+            RayReflectionFeature().Build(graph, frame);
+            if (frame.projectSettings &&
+                frame.projectSettings->GetBool("restirgi.fail-after-reflections", false))
+                throw std::invalid_argument("intentional failure after reflection construction");
+        }
         context.SetOutput("CameraColor");
         if constexpr (Indirect)
         {
@@ -386,7 +394,12 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "restirgi.di-gi", RENDERLAB_PROJECT_EMPTY,
      BuildScene<true, true>, nullptr,
      RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
-         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY}};
+         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY},
+    {sizeof(rl_project_pipeline_builder_v1), "restirgi.di-gi-reflections", RENDERLAB_PROJECT_EMPTY,
+     BuildScene<true, true, true>, nullptr,
+     RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_PROVIDE_LOCAL_LIGHTING |
+         RENDERLAB_PROJECT_REQUIRE_SCENE_SURFACES | RENDERLAB_PROJECT_REQUIRE_RAY_QUERY |
+         RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS}};
 const rl_project_pipeline_table_v1 table = {sizeof(rl_project_pipeline_table_v1),
                                             static_cast<uint32_t>(std::size(builders)), builders};
 } // namespace
