@@ -276,6 +276,7 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
                 layout.push_back({12, renderlab::rhi::BindingKind::StorageTexture});
                 layout.push_back({13, renderlab::rhi::BindingKind::SampledTexture});
                 layout.push_back({16, renderlab::rhi::BindingKind::ReadOnlyBuffer});
+                layout.push_back({18, renderlab::rhi::BindingKind::SampledTexture});
                 return CreateProjectComputePipeline(
                     context, context.Project().root / "ReSTIRGISource/indirect.hlsl", "SpatialMain",
                     std::move(layout));
@@ -292,6 +293,7 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
         const auto spatialConstants =
             spatial.ReadBuffer(constantHandle, renderlab::rendergraph::Use::Uniform);
         const auto spatialDirect = spatial.ReadTexture(direct);
+        const auto spatialBase = spatial.ReadTexture(output);
         const auto spatialAtlas = spatial.ReadTexture(atlas);
         const auto spatialReservoirs = spatial.ReadBuffer(reservoirs);
         const auto spatialOutput = spatial.WriteTexture("ReSTIRGI.SpatialOutput");
@@ -315,6 +317,7 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
                 command.BindSampler(11, sampler);
                 command.BindTexture(12, spatialOutput);
                 command.BindTexture(13, spatialDirect);
+                command.BindTexture(18, spatialBase);
                 command.BindBuffer(16, spatialReservoirs, 0, reservoirBytes, 144);
                 command.Dispatch((camera.width + 7) / 8, (camera.height + 7) / 8);
             });

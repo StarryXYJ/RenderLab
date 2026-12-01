@@ -26,6 +26,7 @@ RWStructuredBuffer<Reservoir> Reservoirs : register(u14);
 StructuredBuffer<Reservoir> PreviousReservoirs : register(t15);
 StructuredBuffer<Reservoir> SpatialReservoirs : register(t16);
 StructuredBuffer<float4> PreviousView : register(t17);
+Texture2D<float4> BaseOutput : register(t18);
 
 uint Hash(uint x)
 {
@@ -400,7 +401,10 @@ void SpatialMain(uint3 id : SV_DispatchThreadID)
                                           state, acceptedRatio, rayCount);
     }
     float3 indirect = ReservoirEstimate(current, (uint)current.weights.y);
-    Output[id.xy] = Options.w == 5 ? float4(direct.rgb + indirect, (float)rayCount) :
+    // Preserve the motion fallback when no spatial sample was accepted.
+    bool useBase = !accepted && Mode.x > 0 && (Options.w == 0 || Options.w == 5);
+    float3 color = useBase ? BaseOutput.Load(int3(id.xy, 0)).rgb : direct.rgb + indirect;
+    Output[id.xy] = Options.w == 5 ? float4(color, (float)rayCount) :
                     Options.w > 2.5 ? float4(accepted ? 1 : 0, acceptedRatio, 0, 1) :
-                    direct + float4(indirect, 0);
+                    float4(color, direct.a);
 }
