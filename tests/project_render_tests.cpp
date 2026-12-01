@@ -2,6 +2,7 @@
 #include "core/log.hpp"
 #include "project/project.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_callback.hpp"
 #include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
@@ -205,6 +206,24 @@ int main(int argc, char** argv)
                               .AddBuiltinStage(renderer::BuiltinStage::DeferredLighting)
                               .Create(); },
               "Missing render feature dependency");
+        {
+            std::array<char, 8> error{};
+            Require(renderer::InvokeProjectPipeline(error.data(), uint32_t(error.size()),
+                                                    [] { return 0; }) == 0,
+                    "Callback guard changed success status");
+            Require(renderer::InvokeProjectPipeline(error.data(), uint32_t(error.size()),
+                        []() -> int32_t { throw std::runtime_error("long failure"); }) == 1 &&
+                        std::string(error.data()) == "long fa",
+                    "Callback guard did not truncate standard exception");
+            error.fill(0);
+            Require(renderer::InvokeProjectPipeline(error.data(), uint32_t(error.size()),
+                        []() -> int32_t { throw 7; }) == 1 &&
+                        std::string(error.data()) == "Unknown",
+                    "Callback guard did not contain unknown exception");
+            Require(renderer::InvokeProjectPipeline(nullptr, 0,
+                        []() -> int32_t { throw std::runtime_error("failure"); }) == 1,
+                    "Callback guard requires a diagnostic buffer");
+        }
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
         renderer::ValidateProjectRequirements(32, false, false, false);

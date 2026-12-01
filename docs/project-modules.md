@@ -83,6 +83,10 @@ Compute 入口并创建管线：传入完整源码路径、入口名和显式绑
 `UploadProjectBuffer` 将非空字节复制到本帧 Upload Buffer 并导入 Graph，调用者仍须
 声明 Pass 读取及绑定；Graph 管理导入资源的生命周期。
 
+`renderer/project_callback.hpp` 的 `InvokeProjectPipeline` 可包装项目 C 管线回调：
+原样返回成功状态，将标准异常或未知异常转为失败状态和有界错误文本；空错误缓冲
+可用。此包装不负责 Graph 提交或回滚，历史和 Shader 候选仍由帧事务发布。
+
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
 `CameraDepth` 和显示资源，尚未开放全部内置阶段所需的独立准备；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图

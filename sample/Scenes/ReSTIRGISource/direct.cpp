@@ -1,5 +1,6 @@
 #include "math/math.hpp"
 #include "renderer/deferred.hpp"
+#include "renderer/project_callback.hpp"
 #include "renderer/project_compute.hpp"
 #include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
@@ -246,18 +247,13 @@ void AddDirect(renderer::ProjectPipelineContext& context, bool composite)
 
 int32_t BuildDirect(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
-    try
+    return renderlab::renderer::InvokeProjectPipeline(error, capacity, [&]() -> int32_t
     {
         auto& context = *static_cast<renderer::ProjectPipelineContext*>(opaqueContext);
         renderer::GBufferFeature().Build(context.Graph(), context.Frame());
         AddDirect(context, false);
         return 0;
-    }
-    catch (const std::exception& failure)
-    {
-        if (error && capacity)
-            std::snprintf(error, capacity, "%s", failure.what());
-        return 1;
-    }
+    });
+
 }
 } // namespace renderlab::restir

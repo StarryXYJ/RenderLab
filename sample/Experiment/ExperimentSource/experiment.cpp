@@ -2,6 +2,7 @@
 #include "renderer/forward.hpp"
 #include "renderer/frame.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_compute.hpp"
 #include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
@@ -199,7 +200,6 @@ int32_t RayQueryPipeline(void*, void* opaqueContext, char* error, uint32_t capac
     {
         auto& context = *static_cast<renderlab::renderer::ProjectPipelineContext*>(opaqueContext);
         auto& graph = context.Graph();
-        auto& runtime = context.Runtime();
         const auto& inputs = context.Frame().rayTracing;
         const renderlab::renderer::ProjectRayScene rayScene(context.Frame());
         if (!rayScene.HasAcceleration() || inputs.parameters.buffer.empty())
@@ -209,25 +209,14 @@ int32_t RayQueryPipeline(void*, void* opaqueContext, char* error, uint32_t capac
             "experiment.rayquery",
             [&]
             {
-                renderlab::shader::DxcCompiler compiler;
-                renderlab::shader::ProgramRequest request;
-                request.entry = {renderlab::rhi::ShaderStage::Compute,
-                                 context.Project().root / "ExperimentSource/shaders/ray_query.hlsl",
-                                 "CSMain"};
-                request.target = context.ShaderTarget();
-                request.targetProfile = "cs_6_5";
-                if (request.target == renderlab::shader::Target::Spirv)
-                    request.defines["SPIRV"] = "1";
-                renderlab::rhi::PipelineDesc desc;
-                desc.compute = runtime.CreateShader(renderlab::rhi::ShaderStage::Compute,
-                                                    compiler.Compile(request), "CSMain");
-                desc.layout =
-                    runtime.CreateLayout({{0, renderlab::rhi::BindingKind::AccelerationStructure},
-                                          {1, renderlab::rhi::BindingKind::SampledTexture},
-                                          {2, renderlab::rhi::BindingKind::SampledTexture},
-                                          {3, renderlab::rhi::BindingKind::ConstantBuffer},
-                                          {4, renderlab::rhi::BindingKind::StorageTexture}});
-                return runtime.CreatePipeline(std::move(desc));
+                return renderlab::renderer::CreateProjectComputePipeline(
+                    context, context.Project().root / "ExperimentSource/shaders/ray_query.hlsl",
+                    "CSMain",
+                    {{0, renderlab::rhi::BindingKind::AccelerationStructure},
+                     {1, renderlab::rhi::BindingKind::SampledTexture},
+                     {2, renderlab::rhi::BindingKind::SampledTexture},
+                     {3, renderlab::rhi::BindingKind::ConstantBuffer},
+                     {4, renderlab::rhi::BindingKind::StorageTexture}});
             });
         const auto camera = graph.GetTextureDesc(graph.GetTexture("CameraColor"));
         graph.CreateTexture(

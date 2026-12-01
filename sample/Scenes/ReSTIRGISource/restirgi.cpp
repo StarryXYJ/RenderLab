@@ -1,6 +1,7 @@
 #include "math/math.hpp"
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
+#include "renderer/project_callback.hpp"
 #include "renderer/project_compute.hpp"
 #include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
@@ -329,7 +330,7 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
 template <bool Direct, bool Indirect>
 int32_t BuildScene(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
-    try
+    return renderlab::renderer::InvokeProjectPipeline(error, capacity, [&]() -> int32_t
     {
         using namespace renderlab::renderer;
         auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
@@ -357,13 +358,8 @@ int32_t BuildScene(void*, void* opaqueContext, char* error, uint32_t capacity)
         }
         TransparentFeature().Build(graph, frame);
         return 0;
-    }
-    catch (const std::exception& failure)
-    {
-        if (error && capacity)
-            std::snprintf(error, capacity, "%s", failure.what());
-        return 1;
-    }
+    });
+
 }
 const rl_project_module_v1 module = {sizeof(rl_project_module_v1),
                                      RENDERLAB_PROJECT_MODULE_ABI,
