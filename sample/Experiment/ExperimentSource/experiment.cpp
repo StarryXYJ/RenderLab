@@ -2,6 +2,7 @@
 #include "renderer/forward.hpp"
 #include "renderer/frame.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
@@ -163,13 +164,10 @@ int32_t ComputePipeline(void*, void* opaqueContext, char* error, uint32_t capaci
         std::array<float, 64> parameters{};
         parameters[0] = static_cast<float>(blue);
         parameters[1] = history.previousValid ? 1.f : 0.f;
-        auto constants = runtime.CreateBuffer(
-            {sizeof(parameters), renderlab::rhi::Memory::Upload, "Example.Compute.Parameters"});
-        std::memcpy(constants->Map().data(), parameters.data(), sizeof(parameters));
-        const auto input = graph.ImportBuffer("Example.Compute.Parameters", constants,
-                                              {renderlab::rhi::State::HostWrite, true});
+        const auto input = renderlab::renderer::UploadProjectBuffer(
+            graph, runtime, "Example.Compute.Parameters", std::as_bytes(std::span{parameters}));
         auto pass = graph.AddComputePass("Example.Compute");
-        const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
+        const auto albedo = renderlab::renderer::ProjectSurfaceInputs::AlbedoMetallic(pass);
         const auto previous = history.previousValid ? pass.ReadTexture(history.previous) : albedo;
         const auto output = pass.WriteTexture(history.current);
         pass.ReadBuffer(input, renderlab::rendergraph::Use::Uniform);
@@ -238,8 +236,8 @@ int32_t RayQueryPipeline(void*, void* opaqueContext, char* error, uint32_t capac
         auto pass = graph.AddComputePass("Example.RayQuery");
         const auto storage = pass.ReadBuffer(
             rayScene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
-        const auto depth = pass.ReadTexture("CameraDepth");
-        const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
+        const auto depth = renderlab::renderer::ProjectSurfaceInputs::Depth(pass);
+        const auto normal = renderlab::renderer::ProjectSurfaceInputs::NormalRoughness(pass);
         const auto parameters =
             pass.ReadBuffer(inputs.parameters.buffer, renderlab::rendergraph::Use::Uniform,
                             inputs.parameters.range);

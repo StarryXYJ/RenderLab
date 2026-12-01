@@ -2,6 +2,7 @@
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
 #include "renderer/project_compute.hpp"
+#include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.h"
 #include "renderer/project_pipeline_context.hpp"
@@ -181,11 +182,8 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
     viewCopy.Execute([=](renderlab::rendergraph::CopyContext& command)
                      { command.Copy(viewSource, currentView, 80); });
     context.History().Publish(currentView);
-    auto constants = runtime.CreateBuffer(
-        {sizeof(parameters), renderlab::rhi::Memory::Upload, "ReSTIRGI.Parameters"});
-    std::memcpy(constants->Map().data(), &parameters, sizeof(parameters));
-    const auto parameterBuffer = graph.ImportBuffer("ReSTIRGI.Parameters", constants,
-                                                    {renderlab::rhi::State::HostWrite, true});
+    const auto parameterBuffer = UploadProjectBuffer(
+        graph, runtime, "ReSTIRGI.Parameters", std::as_bytes(std::span{&parameters, 1}));
     graph.CreateTexture("ReSTIRGI.Output", {camera.width, camera.height,
                                             renderlab::rhi::Format::Rgba32Float, true, false});
     auto previous = history.previous;
@@ -207,9 +205,9 @@ bool AddIndirect(renderlab::renderer::ProjectPipelineContext& context)
     auto pass = graph.AddComputePass("ReSTIRGI.IndirectBaseline");
     const auto accelerationStorage =
         pass.ReadBuffer(scene.Storage(), renderlab::rendergraph::Use::AccelerationStructureRead);
-    const auto depth = pass.ReadTexture("CameraDepth");
-    const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
-    const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
+    const auto depth = ProjectSurfaceInputs::Depth(pass);
+    const auto normal = ProjectSurfaceInputs::NormalRoughness(pass);
+    const auto albedo = ProjectSurfaceInputs::AlbedoMetallic(pass);
     const auto constantHandle =
         pass.ReadBuffer(parameterBuffer, renderlab::rendergraph::Use::Uniform);
     const auto direct = pass.ReadTexture("CameraColor");

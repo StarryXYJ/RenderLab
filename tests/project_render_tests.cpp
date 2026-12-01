@@ -2,6 +2,7 @@
 #include "core/log.hpp"
 #include "project/project.hpp"
 #include "renderer/pipeline.hpp"
+#include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_module.hpp"
 #include "renderer/project_requirements.hpp"
@@ -356,6 +357,19 @@ RWTexture2D<float4> Output : register(u1);
                       << " query=" << runtime->SupportsRayQuery()
                       << " pipeline=" << runtime->SupportsRayTracingPipeline() << '\n';
             runtime->SetAllocationBudget(1024ull * 1024 * 1024);
+            {
+                rendergraph::Graph graph;
+                Fails([&] { renderer::UploadProjectBuffer(graph, *runtime, "empty", {}); },
+                      "Project upload cannot be empty");
+                auto pass = graph.AddComputePass("Missing surface");
+                Fails([&] { renderer::ProjectSurfaceInputs::AlbedoMetallic(pass); },
+                      "GBuffer.AlbedoMetallic");
+                Fails([&] { renderer::ProjectSurfaceInputs::NormalRoughness(pass); },
+                      "GBuffer.NormalRoughness");
+                Fails([&] { renderer::ProjectSurfaceInputs::EmissionOcclusion(pass); },
+                      "GBuffer.EmissionOcclusion");
+                Fails([&] { renderer::ProjectSurfaceInputs::Depth(pass); }, "CameraDepth");
+            }
             HotComputeContracts(*runtime,
                                 deviceOptions.backend == rhi::Backend::Dx12 ? shader::Target::Dxil
                                                                             : shader::Target::Spirv,

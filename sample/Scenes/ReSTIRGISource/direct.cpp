@@ -1,6 +1,7 @@
 #include "math/math.hpp"
 #include "renderer/deferred.hpp"
 #include "renderer/project_compute.hpp"
+#include "renderer/project_graph_inputs.hpp"
 #include "renderer/project_history.hpp"
 #include "renderer/project_pipeline_context.hpp"
 #include "renderer/project_ray_scene.hpp"
@@ -179,11 +180,8 @@ void AddDirect(renderer::ProjectPipelineContext& context, bool composite)
         previous = parameters.reuse[0] ? history.previous : dest;
         previousView = parameters.reuse[0] ? view.previous : dest;
     }
-    auto constants = context.Runtime().CreateBuffer(
-        {sizeof(parameters), rhi::Memory::Upload, "ReSTIRDI.Parameters"});
-    std::memcpy(constants->Map().data(), &parameters, sizeof(parameters));
-    const auto parameterBuffer =
-        graph.ImportBuffer("ReSTIRDI.Parameters", constants, {rhi::State::HostWrite, true});
+    const auto parameterBuffer = renderer::UploadProjectBuffer(
+        graph, context.Runtime(), "ReSTIRDI.Parameters", std::as_bytes(std::span{&parameters, 1}));
     const auto dispatch = [&](const char* passName, const char* key, const char* entry,
                               bool generate, bool gather, const char* outputName)
     {
@@ -194,9 +192,9 @@ void AddDirect(renderer::ProjectPipelineContext& context, bool composite)
         auto pass = graph.AddComputePass(passName);
         const auto accelerationStorage =
             pass.ReadBuffer(scene.Storage(), rendergraph::Use::AccelerationStructureRead);
-        const auto depth = pass.ReadTexture("CameraDepth");
-        const auto normal = pass.ReadTexture("GBuffer.NormalRoughness");
-        const auto albedo = pass.ReadTexture("GBuffer.AlbedoMetallic");
+        const auto depth = renderer::ProjectSurfaceInputs::Depth(pass);
+        const auto normal = renderer::ProjectSurfaceInputs::NormalRoughness(pass);
+        const auto albedo = renderer::ProjectSurfaceInputs::AlbedoMetallic(pass);
         const auto uniform = pass.ReadBuffer(parameterBuffer, rendergraph::Use::Uniform);
         const auto output = pass.WriteTexture(outputName);
         if (generate)

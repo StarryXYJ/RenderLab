@@ -77,6 +77,12 @@ Compute 入口并创建管线：传入完整源码路径、入口名和显式绑
 缓存结果，仍负责布局与 Graph 资源声明。此函数在 Runtime 所有线程同步编译，不监视文件、
 校验反射布局或提供热更新；需要热更新时继续使用 `HotComputePipeline` 和项目帧事务。
 
+`renderer/project_graph_inputs.hpp` 提供 `ProjectSurfaceInputs`，按需在 Pass 上声明
+`CameraDepth` 及 GBuffer 的法线/粗糙度、基础色/金属度、自发光/遮蔽读取；所需资源
+尚未构建或类型不匹配时沿用 Graph 的资源名诊断。这些函数不准备资源、不保留跨帧句柄。
+`UploadProjectBuffer` 将非空字节复制到本帧 Upload Buffer 并导入 Graph，调用者仍须
+声明 Pass 读取及绑定；Graph 管理导入资源的生命周期。
+
 空基底仅指不注入内置渲染阶段，当前宿主仍准备自身场景、材质、`CameraColor`、
 `CameraDepth` 和显示资源，尚未开放全部内置阶段所需的独立准备；
 空基底和 Path Tracing 基底目前仅支持 Final/HDR 视图。项目 Ray Tracing 管线的反射调试视图
