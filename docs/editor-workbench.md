@@ -74,7 +74,7 @@ Layout 菜单提供 Default（只显示 Scene/Render Settings）、Diagnostics�
 
 面板关闭不等同于暂停场景。Graph 关闭后停止该面板的快照订阅/自动刷新，Profiler 关闭后停止图表发布；显式采样请求或已开启的 Profiling 配置按其独立状态继续，关闭 Dock 不静默修改渲染设置。Log 关闭后停止列表更新，后台日志记录与有界缓存继续，重新打开可查看缓存内的既有消息。
 
-Scene 的工具栏、浮动标题和状态信息位于原生像素区域外。子 HWND 存在 airspace 限制，Dock 拖放提示与菜单不能假设能覆盖它。Scene 拖移、Dock 全局拖放提示可能覆盖视口时，暂停并隐藏原生子窗口，完成或取消后恢复；若布局导致 NativeControlHost 分离/换父窗口，则先停渲染并退休 GPU，再销毁/重建 Session。禁止直接给活动交换链做 SetParent。普通面板拖动不需要重建设备，但可能需要临时隐藏视口。
+Scene 的工具栏、浮动标题和状态信息位于原生像素区域外。子 HWND 存在 airspace 限制，Dock 拖放提示与菜单不能假设能覆盖它。Scene 拖移、Dock 全局拖放提示可能覆盖视口时，暂停并隐藏原生子窗口，保留 Avalonia 的停靠区域，完成或取消后恢复；若布局导致 NativeControlHost 分离/换父窗口，则先停渲染并退休 GPU，再销毁/重建 Session。禁止直接给活动交换链做 SetParent。普通面板拖动不需要重建设备，但可能需要临时隐藏视口。
 
 布局保存不包含 HWND、Session Handle、GPU 资源、性能历史或设备能力快照。未知面板 ID 被跳过；版本不支持、损坏 JSON 或无可用主区时恢复默认布局并记录原因。浮窗坐标按当前显示器工作区校正，处理显示器移除与 DPI 变化；不恢复到屏幕外。
 

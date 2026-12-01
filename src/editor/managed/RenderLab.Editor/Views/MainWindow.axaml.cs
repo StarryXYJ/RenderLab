@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     private readonly ILogger? logger;
     private bool closingWindow;
     private IDisposable? dragWatch;
+    private readonly HashSet<Dock.Avalonia.Controls.DockControl> draggingDocks = [];
+    private bool draggingWindow;
     private readonly DispatcherTimer logStatusTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer observationTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer reloadTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -105,7 +107,7 @@ public partial class MainWindow : Window
             sourceWatcher?.Dispose();
             sourceWatcher = null;
         };
-        dragWatch = Dock.Avalonia.Controls.DockControl.IsDraggingDockProperty.Changed.AddClassHandler<Dock.Avalonia.Controls.DockControl>((control, args) => SetDragging(control.IsDraggingDock));
+        dragWatch = Dock.Avalonia.Controls.DockControl.IsDraggingDockProperty.Changed.AddClassHandler<Dock.Avalonia.Controls.DockControl>((control, args) => { if (control.IsDraggingDock) { draggingDocks.Add(control); } else { draggingDocks.Remove(control); } UpdateDragging(); });
         var startupPlan = ProjectReloadPlan.ForOpen(startup.Value.Project);
         if (startupPlan is null)
         {
@@ -195,8 +197,8 @@ public partial class MainWindow : Window
         Docks.UseLayout(Docks.CreateLayout());
         if (!options.Smoke && !options.Isolated && options.BenchmarkSeconds == 0 && options.SoakSeconds == 0) { LoadLayout(); }
         Workbench.Layout = Docks.Root;
-        Docks.WindowMoveDragBegin += (_, _) => SetDragging(true);
-        Docks.WindowMoveDragEnd += (_, _) => SetDragging(false);
+        Docks.WindowMoveDragBegin += (_, _) => { draggingWindow = true; UpdateDragging(); };
+        Docks.WindowMoveDragEnd += (_, _) => { draggingWindow = false; UpdateDragging(); };
         Docks.DockableClosed += (_, _) => RefreshMenus();
         Docks.DockableAdded += (_, _) => RefreshMenus();
         viewportService.RecreateRequested += RecreateViewport;
@@ -636,20 +638,22 @@ public partial class MainWindow : Window
     private RenderViewportHost CreateHost(ContentControl container)
     {
         var host = new RenderViewportHost(viewportService!);
-        host.NativeCreated += () => { Viewport = host; viewportContainer = container; };
+        host.NativeCreated += () => { Viewport = host; viewportContainer = container; host.SetDockDragging(draggingWindow || draggingDocks.Count > 0); };
         return host;
     }
 
-    private void SetDragging(bool dragging)
+    private void UpdateDragging()
     {
-        if (Viewport is null) { return; }
-        if (dragging)
+        if (Viewport is null || closingWindow) { return; }
+        var dragging = draggingWindow || draggingDocks.Count > 0;
+        var capture = NativeMethods.GetCapture();
+        if (dragging && Viewport.Child != 0 &&
+            (capture == Viewport.Child || NativeMethods.IsChild(Viewport.Child, capture)))
         {
             NativeMethods.ReleaseCapture();
             NativeMethods.SetFocus(TryGetPlatformHandle()?.Handle ?? 0);
-            Viewport.IsVisible = false;
         }
-        else if (!closingWindow) { Viewport.IsVisible = true; }
+        Viewport.SetDockDragging(dragging);
     }
     private void ShowPanel(object? sender, RoutedEventArgs args)
     {

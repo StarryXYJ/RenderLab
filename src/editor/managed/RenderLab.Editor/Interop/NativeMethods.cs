@@ -114,7 +114,13 @@ internal static class NativeMethods
     }
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll")]
     internal static extern nint SetFocus(nint window);
+    [DllImport("user32.dll")]
+    internal static extern nint GetCapture();
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ReleaseCapture();

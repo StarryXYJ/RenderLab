@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- Dock 拖放修复 DONE（2026 年 12 月 1 日）：拖放时仅隐藏原生子窗口并保留停靠区域，避免释放 Dock 的鼠标捕获，新宿主继承拖放状态。Debug 托管测试 75/75；Debug 托管配 Release 原生桥接的 DX12/Vulkan 自检通过；隔离 DX12 窗口实测设置面板合并 Scene 标签、拆分到左侧及 Scene 恢复画面。旧 Debug 原生桥接的双后端自检在 Profiling 配置处报 Invalid execution flags or target FPS；浮窗拖放、取消、重启恢复、混合 DPI 和 Vulkan 真实拖动未实测，M7.2f 的既有限制保留。
+
 - 光栅 CPU 优化 DONE（2026 年 12 月 1 日）：
   - 方向光阴影 DONE：Indexed Direct 内置 Lit/Unlit 阴影按实例和绘制状态合批，保留离屏投射及原有回退。双后端项目渲染、索引场景和面灯回归 6/6，材质/索引/ReSTIR 历史复验 6/6；Release Editor 双后端自检通过。Gallery 26→3 次绘制、短测与边界见 [性能记录](../docs/performance/light-stress-cpu.md#gallery-方向光阴影合批2026-年-12-月-1-日)。
   - 材质及 BindingGroup 排查 DONE：Gallery DX12 临时探针分解材质，帧内打包缓存候选无稳定性能收益已撤回；方向光合批已减少大部分逐对象 BindingGroup 创建，暂不引入跨帧缓存。测量及局限见 [性能记录](../docs/performance/light-stress-cpu.md#材质与绑定候选排查)。
