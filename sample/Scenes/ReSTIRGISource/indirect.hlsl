@@ -205,6 +205,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     reservoir.receiverMaterial = material;
     const uint candidateCount = (uint)Mode.z;
     float3 sum = 0;
+    bool reuseAccepted = false;
     [loop] for (uint i = 0; i < candidateCount; ++i)
     {
         uint seed = state;
@@ -215,11 +216,8 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         float3 contribution = Candidate(position, normal, normalData, material, state, hit, geometry,
                                         geometricNormal, secondaryRadiance, sourcePdf, rayCount);
         float selectionSample = Random(state);
-        if (Mode.w > 0)
-        {
-            sum += contribution;
-            continue;
-        }
+        if (Mode.w > 0 || Mode.x > 0) sum += contribution;
+        if (Mode.w > 0) continue;
         float target = dot(max(contribution, 0), float3(.2126, .7152, .0722));
         if (ReservoirUpdate(reservoir, contribution, target, hit, geometry, seed, selectionSample))
         {
@@ -253,18 +251,23 @@ void CSMain(uint3 id : SV_DispatchThreadID)
                                     all(PreviousView[2] == ViewProjection[2]) &&
                                     all(PreviousView[3] == ViewProjection[3]);
                     if (sameView && oldPixel.x == (int)id.x && oldPixel.y == (int)id.y)
+                    {
+                        float previousCount = reservoir.weights.y;
                         ReservoirMergeSameReceiver(reservoir, donor, Random(state));
+                        reuseAccepted = reservoir.weights.y > previousCount;
+                    }
                     else if (donor.weights.x > 0 && donor.contribution.w > 0 && donor.weights.z > 0)
                     {
                         float ratio;
-                        ReconnectCandidate(reservoir, donor, position, normal, normalData, material,
-                                           state, ratio, rayCount);
+                        reuseAccepted = ReconnectCandidate(reservoir, donor, position, normal, normalData,
+                                                           material, state, ratio, rayCount);
                     }
                 }
             }
         }
     }
-    float3 indirect = Mode.w > 0 ? sum / candidateCount :
+    // Keep the reservoir for future reuse, but avoid its extra variance without accepted history.
+    float3 indirect = (Mode.w > 0 || (Mode.x > 0 && !reuseAccepted)) ? sum / candidateCount :
                       ReservoirEstimate(reservoir, (uint)reservoir.weights.y);
     if (Options.w == 5)
     {

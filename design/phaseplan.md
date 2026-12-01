@@ -4,6 +4,8 @@
 
 ## 当前状态
 
+- 快速画质与 GI 运动复用定向检查（2026 年 12 月 1 日）：Gallery 和 Cornell 的 DX12 640×360 静止图可见新增镜面反射，Cornell 间接光噪声明显；Gallery 单视图 64²、4096 spp 参考下组合管线 MSE 为 0.01233→0.01129，仅供有限对照。运动预览在未接受历史时显示本帧四候选均值，仍保存 reservoir 供后续复用；原有默认路径不变。RTX 5060 Release DX12/Vulkan 历史与复用定向测试 4/4 通过；64² 固定运动轨迹、基线种子 Cornell 新显露区域 RMSE 0.05377→0.04138，LightStress 0.03505→0.03379，但 Cornell 运动整体 MSE 0.001642→0.001623 仍高于同预算均值基线 0.001192。空间混合试验改善部分运动结果，却使 Cornell 跳切整体误差上升，未采纳；候选权重上限为 4 的试验在另一种子退化，也未采纳。证据见 `out/restir-quick-quality/`、`out/restir-quick-reuse-*.log`；未做全量测试、实际交互画质验收或独立 GPU 性能对照。运动和空间预览仍默认关闭，G2c/G2d 保持进行中，动态物体未覆盖。
+
 - Dock 拖放修复 DONE（2026 年 12 月 1 日）：拖放时仅隐藏原生子窗口并保留停靠区域，避免释放 Dock 的鼠标捕获，新宿主继承拖放状态。Debug 托管测试 75/75；Debug 托管配 Release 原生桥接的 DX12/Vulkan 自检通过；隔离 DX12 窗口实测设置面板合并 Scene 标签、拆分到左侧及 Scene 恢复画面。旧 Debug 原生桥接的双后端自检在 Profiling 配置处报 Invalid execution flags or target FPS；浮窗拖放、取消、重启恢复、混合 DPI 和 Vulkan 真实拖动未实测，M7.2f 的既有限制保留。
 
 - 光栅 CPU 优化 DONE（2026 年 12 月 1 日）：
