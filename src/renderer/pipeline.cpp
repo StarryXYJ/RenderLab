@@ -2,6 +2,7 @@
 
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
+#include "renderer/project_module.h"
 #include "renderer/raytracing.hpp"
 #include "rendergraph/graph.hpp"
 
@@ -59,28 +60,35 @@ RenderPipelineBuilder& RenderPipelineBuilder::AddBuiltinStage(BuiltinStage stage
 {
     if (stage != BuiltinStage::Transparent && !dependency.empty())
         throw std::invalid_argument("Only transparent stage accepts a dependency override");
+    const auto add = [&](std::shared_ptr<RenderFeature> feature, uint32_t order, uint32_t needs)
+        -> RenderPipelineBuilder&
+    {
+        Append(std::move(feature), order);
+        preparationRequirements_ |= needs;
+        return *this;
+    };
     switch (stage)
     {
     case BuiltinStage::ForwardOpaque:
-        return Append(std::make_shared<OpaqueFeature>(), 1);
+        return add(std::make_shared<OpaqueFeature>(), 1, 0);
     case BuiltinStage::GBuffer:
-        return Append(std::make_shared<GBufferFeature>(), 1);
+        return add(std::make_shared<GBufferFeature>(), 1, RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS);
     case BuiltinStage::RayShadows:
-        return Append(std::make_shared<RayQueryShadowFeature>(), 2);
+        return add(std::make_shared<RayQueryShadowFeature>(), 2, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS);
     case BuiltinStage::DeferredLighting:
-        return Append(std::make_shared<DeferredLightingFeature>(), 3);
+        return add(std::make_shared<DeferredLightingFeature>(), 3, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
     case BuiltinStage::RayReflections:
-        return Append(std::make_shared<RayReflectionFeature>(), 4);
+        return add(std::make_shared<RayReflectionFeature>(), 4, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS | RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
     case BuiltinStage::Transparent:
         if (dependency.empty())
             dependency = "Forward.Opaque";
-        return Append(std::make_shared<TransparentFeature>(std::move(dependency)), 5);
+        return add(std::make_shared<TransparentFeature>(std::move(dependency)), 5, 0);
     case BuiltinStage::PathTrace:
-        return Append(std::make_shared<PathTraceFeature>(), 1);
+        return add(std::make_shared<PathTraceFeature>(), 1, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
     case BuiltinStage::PathAccumulate:
-        return Append(std::make_shared<PathAccumulateFeature>(), 3);
+        return add(std::make_shared<PathAccumulateFeature>(), 3, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
     case BuiltinStage::PathDisplay:
-        return Append(std::make_shared<PathDisplayFeature>(), 5);
+        return add(std::make_shared<PathDisplayFeature>(), 5, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
     }
     throw std::invalid_argument("Unknown built-in render stage");
 }

@@ -68,6 +68,8 @@ public:
     RenderPipelineBuilder& AddFeature(std::shared_ptr<RenderFeature> feature, RenderStage stage);
     /// Add one built-in stage at its standard order. Transparent requires its predecessor name.
     RenderPipelineBuilder& AddBuiltinStage(BuiltinStage stage, std::string dependency = {});
+    /// Frame preparation requested by built-in stages only; custom Feature needs remain explicit.
+    uint32_t PreparationRequirements() const { return preparationRequirements_; }
     RenderPipeline Create() const;
 
 private:
@@ -79,6 +81,7 @@ private:
         uint32_t order;
     };
     std::vector<Entry> features_;
+    uint32_t preparationRequirements_ = 0;
 };
 /// Custom is empty; presets only pre-register feature instances and their stages.
 RenderPipelineBuilder CreatePipeline(PipelineType type, PipelineOptions options = {});

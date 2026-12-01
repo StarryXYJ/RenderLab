@@ -101,7 +101,11 @@ Compute 入口并创建管线：传入完整源码路径、入口名和显式绑
 `RenderPipelineBuilder::AddBuiltinStage` 单独注册 Forward 不透明、GBuffer、光追阴影、
 Deferred 照明、反射、透明和路径追踪的追踪/累积/显示阶段，沿用内置管线的阶段顺序；
 透明阶段可传入前驱 Feature 名称。它不会自动添加其他阶段或准备帧输入，缺失 Feature
-依赖仍由 `Create()` 诊断；项目继续声明准备需求并可通过 `AddFeature` 插入自有阶段。
+依赖仍由 `Create()` 诊断；`PreparationRequirements()` 汇总通过该入口注册的内置阶段
+所需准备标志，可用于项目管线描述的 `requirements`。自定义 Feature 和通过 `AddFeature`
+注册的阶段不自动贡献需求，项目必须合并其显式需求。阶段声明不执行资源准备或 Pass，
+构图与注册必须使用一致的阶段列表；`example.composed-deferred` 展示这一用法。项目可
+通过 `AddFeature` 插入自有阶段。
 空基底目前沿用宿主
 的 Forward 帧准备，因此此例尚不代表准备工作已按各阶段独立请求。
 
@@ -249,7 +253,7 @@ schema 校验时调用它，传入原始 JSON；返回 `null` 表示不支持迁
 值被原生帧确认应用后才保存个人设置。项目默认文件和独立 Player 不执行 C# 迁移，项目需
 自行更新运行用的默认快照。
 
-模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。`RenderFrame::submissionIndex` 按 renderer 的成功场景提交递增，可配合项目历史拒绝跳过的帧。当前 Graph ABI 为 19，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
+模块需与宿主使用同一 RenderLab 源码、MSVC 编译器、CRT 和 Debug/Release 配置构建。入口是 C ABI；调用节点时，Graph、RenderFrame 和 Runtime 是同构建的借用 C++ 对象，不构成跨版本 C++ ABI。版本检查包含显式模块/Graph ABI、MSVC 版本、CRT 和迭代器调试级别，但不能自动证明源码或所有编译选项一致；这些接口变化时必须同步提升 Graph ABI 并重编模块。`RenderFrame::submissionIndex` 按 renderer 的成功场景提交递增，可配合项目历史拒绝跳过的帧。当前 Graph ABI 为 20，旧版模块需要重新编译。节点回调返回零表示成功，失败通过有界 UTF-8 缓冲报告，不得向宿主抛异常。
 
 `ProjectModules` 拥有模块 DLL，查询返回的引用和函数指针仅在该对象存活期间有效。`SceneRenderer` 持有模块，并让项目图及其提交保留模块：图的回调和资源销毁后、在途命令退休后才释放相应所有权，包括构图或提交失败路径。调用方仍须遵循 Runtime 的线程及 GPU 资源退休契约；设备丢失恢复不在本次验证范围。节点不得跨帧保留临时 Graph、帧引用或 Graph 句柄；Graph 内回调需按值捕获所需数据并遵循 Graph/RHI 资源所有权约定。
 

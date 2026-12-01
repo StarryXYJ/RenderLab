@@ -224,6 +224,18 @@ int main(int argc, char** argv)
                         []() -> int32_t { throw std::runtime_error("failure"); }) == 1,
                     "Callback guard requires a diagnostic buffer");
         }
+        {
+            auto stages = renderer::CreatePipeline(renderer::PipelineType::Custom);
+            stages.AddBuiltinStage(renderer::BuiltinStage::GBuffer)
+                .AddBuiltinStage(renderer::BuiltinStage::DeferredLighting)
+                .AddBuiltinStage(renderer::BuiltinStage::RayReflections);
+            const auto expected = RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS |
+                                  RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                                  RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS;
+            Require(stages.PreparationRequirements() == expected,
+                    "Built-in preparation requirements did not aggregate");
+            renderer::ValidateProjectPreparation(RENDERLAB_PROJECT_EMPTY, expected);
+        }
         renderer::ValidateProjectRequirements(0, false, false, false);
         renderer::ValidateProjectRequirements(7, true, true, true);
         renderer::ValidateProjectRequirements(32, false, false, false);

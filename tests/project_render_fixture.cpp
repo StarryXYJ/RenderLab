@@ -183,20 +183,25 @@ public:
         pass.Execute([](renderlab::rendergraph::ComputeContext&) {});
     }
 };
+const renderlab::renderer::RenderPipelineBuilder& ComposedDeferredStages()
+{
+    using namespace renderlab::renderer;
+    static const auto builder =
+        CreatePipeline(PipelineType::Custom)
+            .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
+            .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
+            .AddBuiltinStage(BuiltinStage::GBuffer)
+            .AddBuiltinStage(BuiltinStage::DeferredLighting)
+            .AddBuiltinStage(BuiltinStage::Transparent, "Deferred.Lighting");
+    return builder;
+}
 int32_t BuildComposedDeferred(void*, void* opaqueContext, char* error, uint32_t capacity)
 {
     try
     {
         using namespace renderlab::renderer;
         auto& context = *static_cast<ProjectPipelineContext*>(opaqueContext);
-        auto pipeline =
-            CreatePipeline(PipelineType::Custom)
-                .AddFeature(std::make_shared<ShadowFeature>(), RenderStage::BeforeOpaque)
-                .AddFeature(std::make_shared<AreaShadowFeature>(), RenderStage::BeforeOpaque)
-                .AddBuiltinStage(BuiltinStage::GBuffer)
-                .AddBuiltinStage(BuiltinStage::DeferredLighting)
-                .AddBuiltinStage(BuiltinStage::Transparent, "Deferred.Lighting")
-                .Create();
+        auto pipeline = ComposedDeferredStages().Create();
         pipeline.Build(context.Graph(), context.Frame());
         context.SetOutput("CameraColor");
         return 0;
@@ -624,7 +629,7 @@ const rl_project_pipeline_builder_v1 builders[] = {
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-forward", RENDERLAB_PROJECT_EMPTY,
      BuildComposedForward, nullptr},
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-deferred", RENDERLAB_PROJECT_EMPTY,
-     BuildComposedDeferred, nullptr, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS},
+     BuildComposedDeferred, nullptr, ComposedDeferredStages().PreparationRequirements()},
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-deferred-marker", RENDERLAB_PROJECT_EMPTY,
      BuildComposedDeferredMarker, nullptr, RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS},
     {sizeof(rl_project_pipeline_builder_v1), "test.composed-raytracing", RENDERLAB_PROJECT_EMPTY,
