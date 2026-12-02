@@ -466,7 +466,7 @@ python -m unittest discover -s tools/benchmark -p "test_*.py"
 
 ## Avalonia 嵌入原型
 
-IDE 打开根目录 `RenderLab.slnx`，以 `RenderLab.Editor` 为启动项目。Visual Studio 普通构建会通过 CMake 配置并增量构建原生 Bridge，再复制 DLL 和 Shader；设计时构建不会启动 CMake。Debug 和 Release 默认分别使用 `out/build/editor-debug` 和 `out/build/editor-release`，可用 MSBuild 属性或环境变量 `NativeBuildDir` 指定已有构建树，单配置构建树的配置必须匹配。首次配置需要可用的依赖来源；离线环境可先按本手册配置原生构建树和依赖，再指定该目录。IDE 的快速最新检查已关闭，以便原生源码变更触发构建。
+IDE 打开根目录 `RenderLab.slnx`，以 `RenderLab.Editor` 为启动项目。Visual Studio 普通构建会通过 CMake 配置并增量构建原生 Bridge，再复制 DLL 和 Shader；设计时构建不会启动 CMake。Debug 和 Release 默认分别使用 `out/build/editor-debug` 和 `out/build/editor-release`，可用 MSBuild 属性或环境变量 `NativeBuildDir` 指定已有构建树，单配置构建树的配置必须匹配。首次配置需要可用的依赖来源；离线环境可先按本手册配置原生构建树和依赖，再指定该目录。IDE 的快速最新检查已关闭，以便原生源码变更触发构建。编辑器每个原生视口 Runtime 的应用内存预算为 4096 MiB，含上传和读回资源；它不是驱动可用显存，也不预先分配该容量。大视口和复杂管线仍可能超过预算或实际可用内存。
 
 项目原生模块由对应项目构建，须与 Editor 使用同源码、编译器及 Debug/Release 配置。
 VS 只构建 Editor；项目清单显式启用 `reload.buildOnOpen` 后，Editor 打开该项目时会先

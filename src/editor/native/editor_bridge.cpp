@@ -190,7 +190,7 @@ struct RenderState
                      std::format("Render owner thread {}: {} / driver {}", GetCurrentThreadId(),
                                  report.adapters.at(report.selectedAdapter).name,
                                  report.driverVersion));
-        runtime->SetAllocationBudget(2048ull * 1024 * 1024);
+        runtime->SetAllocationBudget(4096ull * 1024 * 1024);
         scene = std::make_unique<renderer::SceneRenderer>(
             *runtime, backend == 0 ? shader::Target::Dxil : shader::Target::Spirv, project, shaders,
             sceneId);
