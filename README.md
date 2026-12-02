@@ -4,6 +4,30 @@ RenderLab 是面向引擎与渲染开发的 C++20 渲染引擎项目，目标包
 
 当前提供 Windows 原生 Sandbox/Player、DX12/Vulkan 双后端、Shader/材质与场景资源、Render Graph、Forward/Deferred，以及 Ray Query 阴影和 TraceRays 混合反射。样例调节面板可切换已实现的管线；实际实施进度以阶段计划为准。
 
+## 快速开始：运行编辑器
+
+新设备需要 Windows x64 和支持所选图形后端的显卡及驱动，并安装：
+
+- Visual Studio 的 C++ 桌面开发工具，包含 x64 MSVC 和 Windows SDK。
+- CMake 3.28 或更新版本、Ninja、Git 和 PowerShell 7。
+- .NET SDK 10.0.401，或同一 feature band 的更新补丁；版本由 `global.json` 指定。
+- 能生成 DXIL 和 SPIR-V 的 DXC，以及配套的头文件和库。安装 Vulkan SDK 是准备 DXC 的一种方式。
+
+首次配置需要访问 GitHub 和 NuGet，以获取固定版本的依赖。在 **x64 Developer PowerShell 7** 中进入克隆后的仓库根目录，运行：
+
+```powershell
+chcp 65001
+cmake --preset windows-release
+./tools/build-editor.ps1
+./out/dotnet/RenderLab.Editor/bin/Release/net10.0/RenderLab.Editor.exe --backend dx12
+```
+
+也可将 `dx12` 改为 `vulkan`。如果 CMake 找不到 DXC，可在配置命令中指定 `-DRENDERLAB_DXC="C:/你的VulkanSDK/Bin/dxc.exe"`；DXC 的头文件和库也必须可用。
+
+脚本会构建原生桥接、复制 Shader、恢复托管依赖并构建编辑器。之后可以打开根目录的 `RenderLab.slnx`，在 IDE 中启动 Editor。IDE 不会自动构建原生 CMake 目标；更新原生代码或 Shader 后，先重新运行 `./tools/build-editor.ps1`，再构建或启动编辑器。
+
+工具链、其他运行方式和故障排查见[构建与运行](manual/build.md)。
+
 ## 项目入口
 
 - [总体设计](design/architecture.md)：模块职责、数据契约和渲染架构。
@@ -40,7 +64,7 @@ RenderLab 是面向引擎与渲染开发的 C++20 渲染引擎项目，目标包
 | `cmake` | 构建模块 |
 | `external` | 已固定版本的第三方集成 |
 
-目录随对应功能加入版本管理，不以占位代码或空构建目标表示功能已实现。使用 x64 Developer PowerShell，在仓库根目录运行：
+目录随对应功能加入版本管理，不以占位代码或空构建目标表示功能已实现。原生 Sandbox 可在 x64 Developer PowerShell 中从仓库根目录构建和运行：
 
 ```powershell
 chcp 65001
