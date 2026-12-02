@@ -4,6 +4,50 @@
 
 ## 当前状态
 
+- ReSTIR 静止渐进累积 DONE（2026 年 12 月 1 日）：整图 DI/GI 分别平均线性 HDR，视图变化、光照/材质/场景版本及设置变化后重置，历史仅成功提交后发布；Editor 对声明持续帧的项目管线保持绘制。RTX 5060 Release DX12/Vulkan 定向历史检查 2/2，通过 DI、Baseline、DI+GI 的 32 帧平均值、相机/灯光/材质变化及失败恢复读回；静止帧 26–31 相对帧 2–7 的帧间变化平方和比例分别约 0.0025、0.0170、0.0026，仅表示单轨迹输出变化减少。GI/DI 复用与镜面组合定向检查 6/6 通过；日志 `out/progressive-final-tests.log`。未做 Editor 实际交互验收、独立 GPU 性能与更广泛场景/硬件验证；持续绘制和额外历史占用资源，单独 DI 新增表面准备限制。运动时不累积显示，ReSTIR 自身偏差及动态物体未解决；见[手册](../manual/build.md#restir-gi-项目基线)。
+
+- GI 运动重连权重调整 DONE（2026 年 12 月 1 日）：运动和空间重连的候选数上限由 64 调至 16，同接收点静止历史仍为 64。DX12 64² 固定轨迹、三个随机种子的 Cornell 时空运动 MSE 分别从 0.002395/0.000844/0.000899 降至 0.001477/0.000781/0.000805，跳切整体 MSE 也下降；LightStress 运动变化很小，Cornell 种子 97 的新显露 RMSE 有小幅退化。RTX 5060 Release DX12/Vulkan 历史及复用定向测试 4/4 通过，日志 `out/reuse-cap{16,64}-seed*.log` 及 `out/reuse-spatial-fallback-{0,97}.log`。这是有限场景与轨迹下的有偏权重折衷，并非普遍最优；seed 0 运动 MSE 仍高于同射线预算基线 0.001012。未做全量测试、实际编辑器交互验收、广泛种子/场景或本次参数变化的独立性能测量；G2c/G2d 保持进行中，预览默认关闭。
+
+- GI 运动与空间回退修复 DONE（2026 年 12 月 1 日）：空间重连失败时保留间接光 pass 的运动回退结果，避免用单 reservoir 覆盖四候选均值；成功重连与诊断输出保持原路径。RTX 5060 Release DX12/Vulkan 历史及复用定向测试 4/4 通过。DX12 64² 固定轨迹、两种子下 Cornell 运动时空复用新显露 RMSE 分别为 0.05210→0.04434、0.04429→0.04354，跳切整体 MSE 基本不变；seed 0 运动整体 MSE 仍为 0.002395，高于同预算基线 0.001012。640×360 DX12 短测空间 pass：Cornell 运动约 0.198→0.203 ms、LightStress 约 0.206→0.213 ms（每轮 12 帧、两轮，波动较大），不构成稳定性能结论。证据 `out/reuse-spatial-fallback-{0,97}.log` 和 `out/reuse-spatial-performance-{baseline,final}.log`。实际编辑器交互画质、其他轨迹及设备未验收；G2c/G2d 仍进行中，运动及空间预览默认关闭，动态物体不在本次范围。
+
+- 快速画质与 GI 运动复用定向检查（2026 年 12 月 1 日）：Gallery 和 Cornell 的 DX12 640×360 静止图可见新增镜面反射，Cornell 间接光噪声明显；Gallery 单视图 64²、4096 spp 参考下组合管线 MSE 为 0.01233→0.01129，仅供有限对照。运动预览在未接受历史时显示本帧四候选均值，仍保存 reservoir 供后续复用；原有默认路径不变。RTX 5060 Release DX12/Vulkan 历史与复用定向测试 4/4 通过；64² 固定运动轨迹、基线种子 Cornell 新显露区域 RMSE 0.05377→0.04138，LightStress 0.03505→0.03379，但 Cornell 运动整体 MSE 0.001642→0.001623 仍高于同预算均值基线 0.001192。空间混合试验改善部分运动结果，却使 Cornell 跳切整体误差上升，未采纳；候选权重上限为 4 的试验在另一种子退化，也未采纳。证据见 `out/restir-quick-quality/`、`out/restir-quick-reuse-*.log`；未做全量测试、实际交互画质验收或独立 GPU 性能对照。运动和空间预览仍默认关闭，G2c/G2d 保持进行中，动态物体未覆盖。
+
+- Dock 拖放修复 DONE（2026 年 12 月 1 日）：拖放时仅隐藏原生子窗口并保留停靠区域，避免释放 Dock 的鼠标捕获，新宿主继承拖放状态。Debug 托管测试 75/75；Debug 托管配 Release 原生桥接的 DX12/Vulkan 自检通过；隔离 DX12 窗口实测设置面板合并 Scene 标签、拆分到左侧及 Scene 恢复画面。旧 Debug 原生桥接的双后端自检在 Profiling 配置处报 Invalid execution flags or target FPS；浮窗拖放、取消、重启恢复、混合 DPI 和 Vulkan 真实拖动未实测，M7.2f 的既有限制保留。
+
+- 光栅 CPU 优化 DONE（2026 年 12 月 1 日）：
+  - 方向光阴影 DONE：Indexed Direct 内置 Lit/Unlit 阴影按实例和绘制状态合批，保留离屏投射及原有回退。双后端项目渲染、索引场景和面灯回归 6/6，材质/索引/ReSTIR 历史复验 6/6；Release Editor 双后端自检通过。Gallery 26→3 次绘制、短测与边界见 [性能记录](../docs/performance/light-stress-cpu.md#gallery-方向光阴影合批2026-年-12-月-1-日)。
+  - 材质及 BindingGroup 排查 DONE：Gallery DX12 临时探针分解材质，帧内打包缓存候选无稳定性能收益已撤回；方向光合批已减少大部分逐对象 BindingGroup 创建，暂不引入跨帧缓存。测量及局限见 [性能记录](../docs/performance/light-stress-cpu.md#材质与绑定候选排查)。
+
+- CPU 性能与 ReSTIR 历史 DONE（2026 年 12 月 1 日）：
+  - 历史 Buffer 子项 DONE：同描述版本变化时复用非当前槽并保留旧成功帧和完成点。Release RTX 5060 的 DX12/Vulkan project_render 与 restirgi_history 各 2/2；新增检查覆盖分配次数、失败/尺寸变更回滚、连续 16 帧版本变化及在途数据。运动窗口帧率及多设备尚未实测，契约见 [项目模块](../docs/project-modules.md)。
+  - GI 上传子项 DONE：参数与视图合并上传；RTX 5060 Release DX12/Vulkan history/reference/reuse/composition 8/8。Gallery DX12 固定视角交错短测每帧 Buffer 创建从 3 次减至 2 次；时序、光栅共同开销与限制见 [CPU 性能记录](../docs/performance/light-stress-cpu.md#gallery-与-restir-上传2026-年-12-月-1-日)。材质调用、逐 Feature 建图、运动窗口性能与其他设备仍待进一步分解；未修改光照算法。
+
+- CPU Profiler DONE（2026 年 12 月 1 日）：Profiler 的 GPU Pass、CPU、Frame details 共用外层滚动；独立开关采集场景准备、管线建图及材质调用墙钟分段，显示选中帧和有界快照均值。Release 原生/托管构建、editor.input、托管测试 75/75（后续 CPU 解析专项 4/4）及 DX12/Vulkan Editor 自检通过，覆盖开关和帧归属。尚未人工验证各面板尺寸下的视觉布局、性能开销及逐 Feature 建图；并非函数级采样。操作与区间见 [工作台](../docs/editor-workbench.md#profiler-dock)。
+
+- VS 一键启动及项目构建 DONE（2026 年 12 月 1 日）：VS 统一脚本构建 Editor，修复 Debug/Release 恢复配置冲突、Ninja 缺失规则及空头文件依赖；项目通过清单独立声明打开时构建和 C++ 热更新，ReSTIR GI 在对应配置生成候选 DLL，首帧失败恢复，关闭时取消构建。Debug/Release 托管测试各 74/74，MSBuild 模拟 VS 两配置构建及切换通过；RTX 5060 Debug DX12/Vulkan 和 Release DX12 隔离 Editor 加载 ReSTIR GI，验证错误及关闭资源残留为零。共享头文件修改使宿主和项目重编，运行中 C++ 修改触发重载并正常关闭，关闭期间构建进程退出。隐藏窗口计时短测有两次未产生帧而超时，另多次通过，原因未定位；真实 VS F5 和 File/Open 人工交互未操作。ReSTIR HLSL 热更新及共享引擎 SDK 未实现。
+
+- VS Editor Release 构建修复 DONE（2026 年 12 月 1 日）。Ninja 配置成功后若缺少 `CMakeFiles/rules.ninja`，脚本使用原缓存再生成一次。已在隔离构建中验证恢复、增量编译和持续缺失时的诊断。VS 设计时跳过原生产物检查，常规 Release 构建通过，输出中的 65 个 Shader 和 3 个原生 DLL 哈希核对一致。DX12 Deferred 短测渲染 123 帧，验证错误和关闭后资源残留均为零。原始规则文件缺失的触发原因未能重现。
+
+- VS Editor 原生构建同步 DONE（2026 年 11 月 30 日）：VS 构建按 Debug/Release 选择原生目录，自动配置及增量构建 Bridge，拒绝不匹配的单配置构建树；设计时构建不触发原生编译。MSBuild Debug 全量与增量、Release 指定构建树、配置不匹配诊断和 Release 托管构建通过；RTX 5060 DX12 隔离 Editor 打开 ReSTIR GI 短测 validation errors=0、资源残留为零。首次配置使用既有依赖源码，未验证联网下载及真实 VS F5；项目模块仍需按项目和对应配置单独构建。使用见 [手册](../manual/build.md#avalonia-嵌入原型)。
+
+- ReSTIR GI 课题与通用底层 IN_PROGRESS（2026 年 11 月 30 日）：G1a、G1b1、G1b2a 及 G1b2b 已通过有限验证；按 G1d 推进四条管线从空基底组合，再推进 G2 独立项目。既有 ABI 诊断工作保持独立，不能混入本课题提交。
+
+- 新建项目与场景 DONE（2026 年 11 月 30 日）：File/New Project 生成空项目与带相机的启动场景，Scene/New Scene 默认 `Assets/Scenes`，可选 Assets 内其他目录；拒绝覆盖已有场景、元数据或项目 Assets/Library。Release 托管测试 67/67，覆盖创建及原生场景目录；RTX 5060 Release 新项目默认场景 DX12 Forward、子目录场景 Vulkan Deferred 各一帧，关闭账本及验证错误为零。真实文件选择器操作与场景切换未实机验证；项目不自动生成 C++/C# 课题代码。
+
+- 示例目录清理 DONE（2026 年 11 月 30 日）：sample 仅保留 Scenes 与 Experiment；基准配置迁至 tools/benchmark/suites 并更新引用，七套配置的相对目标核对一致，脚本测试 16/16、DX12 PBR 基准短测通过。旧 m4 本机缓存与个人设置完整保留在 out/sample-m4-archive-20261130。
+
+- 示例目录收敛 DONE（2026 年 11 月 30 日）：`sample/Scenes` 和 `sample/Experiment` 各保留一个独立项目；默认项目集中七个场景，Player/Sandbox 支持场景路径或 UUID，旧固定场景清单仅作为构建目录中的测试夹具。Release CPU 契约 4/4、托管相关测试 22/22、基准脚本 16/16、双后端 Player/PBR/Surface 回归 6/6；PBR、Shadow、CornellBox、LightStress 的 DX12/Vulkan 单帧及实验项目 DX12 单帧均无验证错误，DX12 有清屏值性能警告。真实 Editor 场景切换、实验项目 Vulkan 和长期运行未验证；操作见 [示例](../sample/Scenes/README.md) 与 [手册](../manual/build.md#项目渲染模块示例)。
+
+- 编辑器切换流程与菜单调整 DONE（2026 年 11 月 30 日）：合并项目/场景切换的窗口事务流程，将项目文件校验移到服务；移除菜单栏左侧标识。Release 托管测试 56/56，覆盖项目校验与事务失败、回退和取消；真实窗口菜单外观及交互切换未验证。
+
+- 项目模块 ABI 诊断修复 IN_PROGRESS（2026 年 11 月 30 日）：用户打开项目时遇到
+  ABI/构建配置不匹配；核对实际模块版本与当前宿主，区分旧模块、编译器及 CRT 配置，
+  补充可定位的诊断并验证项目加载和旧模块拒绝。既有临时项目和运行中的 Editor 不覆盖。
+
+- 自定义参数外框调整 DONE（2026 年 11 月 30 日）：保留项目及节点参数编辑，移除 AutoSettingUI 生成的分组外框；Release 托管测试 55/55，通过面板重建及编辑绑定检查。依赖 AutoSettingUI 2.0.1 的表单结构；尚未进行真实窗口视觉验收。
+
+- 实验平台 E3 IN_PROGRESS（2026 年 11 月 24 日）：E1 项目设置与多场景、E2 项目渲染模块和宿主接入已验收；正在验证 AutoSettingUI 与现有工作台的兼容性。各阶段的交付和验证见下方“实验平台”，未验收内容不视为已支持。
+
 - 逐样本 HDR 压缩实验 DONE（2026 年 11 月 12 日）：采样变体和压缩域累积已接入，切换重置不兼容历史；RTX 5060 Release DX12/Vulkan 场景、加速结构和编辑器自检通过，默认关闭的 12 张原始 HDR 图与修改前逐字节一致。Gallery 白点 1024 spp 由 0.416 降至 0.056，但 4096 spp 三种子全图平均 MSE 由 0.0000713 上升至 0.004830，存在明显偏暗；具体数据、限制及验证入口见 [实验记录](../docs/performance/m8-path-tracing.md#逐样本-hdr-压缩实验2026-年-11-月-12-日)。
 
 - 四步压测和 CPU 优化 IN_PROGRESS（2026 年 11 月 12 日）：DX12 Editor Deferred/混合及 Vulkan Editor 三管线固定相机短测已完成；Vulkan 改为有界多组描述符页，八点灯四管线可运行，双后端相关回归通过。新版 profile 已补测；IndexedDirect/CpuIndirect 保序合并相邻同网格实例，双后端索引场景回归通过、压测主画面 Draw 145→86，但短测帧时间未稳定改善，默认 Direct 与阴影 pass 未改变。Vulkan 单组 descriptor 更新合并，双后端指定回归 12/12，validation on 短测改善、off 绑定组有小幅额外开销；继续测量阴影重复工作。真实交互、其他设备及长期运行未验证。证据见 [性能记录](../docs/performance/light-stress-cpu.md#editor-三管线与-vulkan-描述符页2026-年-11-月-12-日)。
@@ -74,6 +118,393 @@ R1 契约修订、B1 样例整理/Benchmark、B2 调查和 B3 资源复用已完
 - 切换 M8：M4–M6 核心前置已满足，可独立于分配器实验开始；仍须先选一个主专题，不能将四个候选同时启动。
 - 其它工作共用当前 checkout 时，不依赖忽略目录 `out` 中的草稿或旧 DLL。原生/托管使用同配置；
   已验证构建树为 `out/build/m5-{nmake,release}`，编辑器脚本显式传对应 `-NativeBuildDir`。常规命令见 [手册](../manual/build.md)。
+
+## G1 通用渲染底层
+
+状态：IN_PROGRESS。目标是让外部项目从空基底按需准备场景与资源，自行组合现有阶段并重建 Forward、Deferred、混合光追和路径追踪四条管线；内置管线与外部组合共享同一阶段实现，不将 reservoir 或重采样算法放进引擎。各轮独立验证并提交，现有内置管线行为保持兼容，不以简单调用整条预设管线代替阶段组合。
+
+### G1a 光追场景输入契约
+
+状态：DONE（2026 年 11 月 30 日）。新增借用本帧数据的场景光追输入视图，提供 TLAS 和按现有管线准备情况可用的表面资源；Graph ABI 升至 8。示例 Ray Query 使用该入口；契约、资源依赖与限制见 [项目模块](../docs/project-modules.md)。
+
+验证：Release `renderlab_project_render_tests` 和 `example_project` 编译通过；`ctest --test-dir out/build/sample-consolidation -R '^gpu\.(dx12|vulkan)\.project_render$' --output-on-failure` 双后端 2/2，覆盖空基底拒绝不可用输入、光追/路径追踪基底输入及 Graph 资源声明。该测试不证明 Ray Query 表面材质求值正确；独立资源准备、能力声明、其他硬件及更多材质尚未验证。
+
+### G1b 按需准备和能力声明
+
+状态：IN_PROGRESS。依赖 G1a 与项目侧原型确定真实缺口；允许项目声明所需光追能力和场景数据，由宿主检查硬件并按需准备，不要求先执行完整内置反射/路径追踪管线。定义失败、提交与资源退休语义，维持原管线兼容。
+
+验证与退出：覆盖支持和不支持的能力检查、失败帧及资源生命周期；双后端运行独立项目光追场景原型，验证不执行无关内置渲染 Pass 并回归内置管线。
+
+- G1b1 DONE（2026 年 11 月 30 日）：C++ 管线可声明设备能力，加载拒绝未知位，配置验证和构帧检查已启用能力；Graph ABI 为 9，旧模块须重编。Release 模块合约及双后端项目渲染 3/3，覆盖零需求、注册需求及缺失能力诊断；未知需求的注册失败路径未独立构造 DLL 验证，设备创建策略和资源准备未改变。接口见 [项目模块](../docs/project-modules.md)。
+- G1b2a DONE（2026 年 11 月 30 日）：项目可按需准备场景 TLAS，空基底的项目 Compute Shader 通过实际 Ray Query 命中场景，不执行 Forward 或无关内置光追 Pass；TLAS 沿用成功提交后发布与资源退休协议。Release 模块合约及双后端项目渲染 3/3；图与资源只覆盖有限静态场景，失败提交、动态变换及其他设备仍待进一步验证。Graph ABI 为 10；透明和 masked 等限制见 [项目模块](../docs/project-modules.md)。
+- G1b2b DONE（2026 年 11 月 30 日）：项目按需准备场景 AS、表面 Buffer 与材质图集，空基底 Ray Query 通过共享表面读取函数取得材质，Graph ABI 为 11。Release 模块合约及双后端项目渲染、内置反射场景回归共 5/5；项目测试在 PBR 固定射线上对照基础色、金属度和粗糙度。法线贴图、几何变换、更多材质及动态场景未验证；支持范围与使用见 [项目模块](../docs/project-modules.md)。
+
+### G1c 表面、时域及组合能力
+
+状态：IN_PROGRESS。依赖 G1b 和 G2 原型，以实际需求补齐可共享的命中表面读取、必要的 GBuffer/场景阶段及可信历史输入；优先复用现有 History，静态场景先采用保守失效。动态物体、精确运动矢量和更多场景能力只在需求与可验证契约明确后实施。
+
+- G1c1 DONE（2026 年 11 月 30 日）：项目场景光追视图暴露同会话表面 Buffer 与图集版本；Release 双后端项目图检查首次版本可用、静止帧版本稳定及切换材质后表面版本增加，2/2 通过。版本不覆盖尚未加载的磁盘更改，也不代表相机、变换或灯光未变；Graph ABI 为 16。契约见 [项目模块](../docs/project-modules.md)。
+- G1c2 DONE（2026 年 11 月 30 日）：项目可读取 TLAS 版本，提交后的复用保持版本，重建产生新版本；Release 双后端项目图检查静止帧不变和物体变换后的版本增加，2/2 通过。实例 mask、BLAS 替换和失败提交版本跳号的专项 GPU 检查尚未覆盖；Graph ABI 为 17。契约见 [项目模块](../docs/project-modules.md)。
+
+验证与退出：对命中、材质、遮挡及历史失效进行数值和 GPU 对照，测试失败提交不发布历史、场景变化与双后端资源同步；未覆盖情况保留。
+
+### G1d 空基底可组合管线
+
+状态：IN_PROGRESS。基于 G1a/b；G1c 的时域和表面能力按对应后续轮次需要并行补齐。分轮将当前由 `PipelineType` 隐式触发的帧准备、阶段执行、历史与输出选择，改为由项目明确声明的通用需求和可组合阶段。资源与帧对象仍借用，Graph 是依赖和同步的唯一来源，成功提交后才发布历史；禁止用整条内置管线作为外部组合的黑盒代理。
+
+- G1d1 IN_PROGRESS：设计并实现项目声明的准备需求与阶段构图入口；定义相机/目标、场景、材质、深度、阴影和输出的可用条件，复用现有 Feature 实现与资源所有者；非法组合和缺失资源有明确诊断。用空基底外部组合重建 Forward，比较画面、Graph、配置和透明物体行为。
+  - G1d1a DONE（2026 年 11 月 30 日）：实验项目从空基底逐项组合现有方向及面灯阴影、Opaque 和 Transparent Feature；Release 双后端项目渲染测试在 PBR 场景对内置 Forward 逐像素 HDR 字节一致，Graph 包含阴影和 Opaque。当前沿用空基底默认 Forward 帧准备，尚未验证透明物体、面灯、按阶段准备或独立项目运行，不能将整轮标为 DONE。
+  - G1d1b TODO：明确并落实阶段的帧准备需求及缺失资源诊断；覆盖透明物体、面光源、项目配置及独立示例运行，再完成 G1d1。
+  - 场景对照（2026 年 11 月 30 日）：Release 双后端 Shadow 透明物体与 Cornell Box 面光源场景中，空基底 Forward 组合和内置 Forward 的 HDR 逐像素字节一致，Graph 中对应的透明/面灯阴影 Pass 存活；准备需求、配置及独立示例运行仍待验证。
+- G1d2 IN_PROGRESS：按需准备 GBuffer 和 Deferred 照明输入，从空基底组合 Deferred；对照内置管线的 HDR、深度、材质及光源，覆盖 Graph 同步和双后端。
+  - G1d2a DONE（2026 年 11 月 30 日）：项目可声明 Deferred 帧输入而不自动执行内置管线，实验项目从空基底组合阴影、GBuffer、照明和透明 Feature；Release 双后端项目测试的 PBR HDR 与内置 Deferred 逐像素字节一致，Graph 含 GBuffer 和照明。Graph ABI 为 12；材质、深度、面灯与透明场景仍待单独验收。
+  - G1d2b TODO：验证输入声明与基底组合、缺失 GBuffer 材质诊断、透明/面灯场景及深度；完成双后端综合回归后再关闭本轮。
+  - 场景对照（2026 年 11 月 30 日）：Release 双后端 Shadow 透明物体与 Cornell Box 面光源场景中，空基底 Deferred 组合和内置 Deferred 的 HDR 逐像素字节一致，Graph 中对应的透明/面灯阴影 Pass 存活；深度及失败诊断仍待验证。
+  - 声明检查（2026 年 11 月 30 日）：共用项目准备需求验证，Release 模块合约及双后端项目测试 3/3；覆盖未知位、非法基底及准备依赖、缺失 Ray Query/光追能力的直接验证。加载非法描述的独立 DLL、缺失 GBuffer 材质和深度仍待专项检查。
+- G1d3 IN_PROGRESS：组合场景 AS、Ray Query 阴影、Deferred、反射和透明阶段重建混合光追；验证可见性、反射、历史、资源生命周期及缺失设备能力。
+  - G1d3a DONE（2026 年 11 月 30 日）：空基底可分别请求阴影及反射输入并自行组合混合光追 Feature；Release 双后端 PBR 单样本 HDR 与内置混合管线逐像素字节一致，Graph 含阴影和反射 Trace；内置与项目反射历史分别累计 1、1、2 样本。Graph ABI 为 13；更多场景、运动重投影、失败提交及缺失能力尚待验证。
+  - G1d3b TODO：覆盖反射和阴影可见性、运动与时域历史、场景变更及失败提交，验证缺失设备能力和非法输入组合，再完成本轮。
+- G1d4 IN_PROGRESS：按需准备路径追踪的表面、环境、采样与累积/显示历史，组合路径追踪；对照内置管线的线性 HDR、采样数、重置和失败提交，不将有偏显示历史当作无偏累积。
+  - G1d4a DONE（2026 年 11 月 30 日）：空基底可请求路径追踪输入并添加现有 `PathTracingFeature`；Release 双后端 PBR 首帧线性 HDR 与内置路径追踪逐像素字节一致，项目与内置历史各从 8 样本开始，项目次帧达 16 样本。Graph ABI 为 14；此 Feature 内仍包含追踪、累积和显示多个 Pass。
+  - G1d4b IN_PROGRESS：已拆分为追踪、累积和显示 Feature，内置和项目组合共用；Release 双后端 PBR 场景的原始及滤波 HDR 与内置结果逐像素一致，项目时域历史从 1 帧推进至 2 帧。场景变更/重置、失败提交、真实运动预览及更多材质场景仍待验证；Graph ABI 为 15。
+- G1d5：让内置四条管线使用相同的阶段组合及准备机制，保留现有管线 ID、配置、Editor/Player 行为和默认输出；验证四条外部组合与原有内置路径在支持范围内一致，记录未覆盖的硬件、场景与材质。
+
+各轮退出条件：同构建项目模块能够从空基底显式构图并运行，DX12/Vulkan 的项目测试、内置回归和有限 HDR 对照通过；涉及热重载、图提交失败和历史退休的轮次覆盖相应生命周期。场景与材质功能以当前内置支持范围为基准，不因此扩展新材质、透明光追或通用编辑器。
+
+### G1e 项目构图通用工具评估
+
+状态：DONE（2026 年 12 月 1 日）。新增同步 Compute 管线创建辅助函数，DI 与 GI 三处编译调用共享目标、公共 include 和 SPIR-V 设置，绑定布局、Graph 访问及缓存仍由项目显式控制。现有 `context.State`、`HotComputePipeline` 与 `context.History` 已覆盖状态、热更新及事务历史；DI/GI 的历史失效条件和绑定因算法不同保留在项目内，不增加通用框架。接口与限制见 [项目模块](../docs/project-modules.md)。
+
+验证：RTX 5060 Release DX12/Vulkan 项目模块及项目图合约 3/3，DI 初始、GI 历史/复用及整图组合 8/8。抽取前后同种子 DI/GI 对照的 160 张 PFM 哈希一致；320×180 DI + GI 首帧 Graph 排除计时和源码行号后两后端一致，validation errors 为零。历史测试覆盖失败提交等既有路径；未覆盖其他设备、热更新迁移及真实 Editor 交互，辅助函数本身不提供热更新或反射布局校验。
+
+### G1f 项目能力接口与初始化简化
+
+状态：DONE（2026 年 12 月 1 日）。以 ReSTIR DI/GI 和实验项目为调用方完成本轮输入、准备需求、阶段组合及初始化工具；各轮已验证并提交。现有管线 ID 和默认行为保持兼容，Graph 仍负责资源依赖与同步。G1d 的进一步帧准备拆分及原有退出条件仍为 IN_PROGRESS。
+
+- G1f1 DONE（2026 年 12 月 1 日）：提供项目字节上传/Graph 导入和深度、GBuffer 的显式 Pass 读取入口，DI/GI 及实验项目调用；空上传和缺失各表面资源有诊断。Release 双后端项目与专项回归 9/9，追加缺失通道和 GI 复用检查 4/4；160 张固定种子 HDR 哈希与修改前一致，DI + GI 首帧 Graph 排除计时和源码行号后两后端一致。实验项目 Compute/Ray Query 双后端各一帧通过；其他设备和真实 Editor 交互未验收。接口见 [项目模块](../docs/project-modules.md)。
+- G1f2 DONE（2026 年 12 月 1 日）：针对实际组合拆分反射和阴影需求，并新增空基底 GBuffer 输入声明，不准备 Deferred 照明 DrawPacket；`restirgi.direct` 已使用。Release 双后端项目测试 2/2，独立 GBuffer 与 Deferred 准备的同场景 HDR 逐像素一致且无照明 Pass；DI 初始 2/2、八张 PFM 与修改前哈希一致，历史 2/2、重新构建的模块合约通过。Graph ABI 为 19，项目模块须重编；共享场景、阴影和透明等帧准备尚未完全拆分，其他设备及更多材质未验证。
+  - G1f2a DONE（2026 年 12 月 1 日）：反射输入不再依赖光追阴影输入，要求 Deferred 输入和加速结构、Ray Query、Ray Tracing Pipeline；按需构建场景 AS 和表面，未增加阴影 Pass。RTX 5060 Release 项目模块及双后端项目图测试 3/3，覆盖缺失能力与依赖诊断、独立反射 Trace 生存和无光追阴影、既有内置/项目 HDR 对照与历史隔离。旧声明兼容；其他设备、更多材质与反射画质未验证。
+- G1f3 DONE（2026 年 12 月 1 日）：四条内置与项目组合共用阶段注册和帧准备解析，内置阶段可汇总项目准备标志，项目能显式插入自己的阶段；Release 项目模块、双后端项目图及 GI 历史 5/5，覆盖内置/项目 HDR 对照、插入顺序、缺失依赖、失败提交及历史隔离。G1d 原有准备拆分、更多场景和生命周期退出条件未因此完成，继续保留为 IN_PROGRESS。
+  - G1f3a DONE（2026 年 12 月 1 日）：四条内置组合与实验项目共用逐阶段注册入口，项目可显式插入自己的 Feature；RTX 5060 Release 双后端项目测试 2/2，验证 GBuffer 与照明之间插入阶段、非法阶段及缺失依赖诊断、四条内置/项目 HDR 对照和反射/路径历史。实验项目模块构建通过。阶段注册不自动准备输入；四条管线的独立准备和 G1d 原有未覆盖项仍待完成，其他设备及真实 Editor 交互未验证。
+  - G1f3b DONE（2026 年 12 月 1 日）：逐阶段注册可汇总所需准备标志，实验项目 Deferred 组合从同一阶段列表生成描述并构图；自定义 Feature 的需求仍由项目显式合并。Graph ABI 为 20，模块须重编；Release 双后端项目、GI 历史、DI 初始及模块合约 7/7，实验项目 Deferred 组合双后端 Player 各一帧通过。未覆盖其他设备及自定义 Feature 自动推断；G1d 独立准备和原有未覆盖项继续保留。
+  - G1f3c DONE（2026 年 12 月 1 日）：内置管线类型及项目需求共用帧准备解析入口；项目组合与对应内置准备、GBuffer 单独准备及双后端项目图回归通过。此为既有准备决策归一，不表示阴影、透明、环境等均已独立按需准备。
+- G1f4 DONE（2026 年 12 月 1 日）：实验项目 Ray Query 改用同步 Compute 工具；项目管线回调新增可复用异常边界，ReSTIR DI/GI 使用，标准/未知异常、有界截断和空缓冲均有检查。Release 双后端项目/历史/DI 回归 6/6；实验 Ray Query 两后端 Player 各一帧，BMP 与迁移前一致。现有热更新仍使用专用事务；内置路径、反射初始化涉及不同 Shader、宏、布局及 Shader Table，本轮未形成足够同构的公共接口，不强行抽取。其他设备和真实 Editor 交互未验证。
+- G1f5 DONE（2026 年 12 月 1 日）：RTX 5060 Release 项目模块合约、双后端项目图和 ReSTIR 专项共 17/17；最终 160 张 DI/GI 固定种子 PFM 与本轮前哈希一致。实验项目模块重新构建，Deferred 组合双后端 Player 各一帧通过。综合测试首次发现准备解析遗漏项目局部光标志导致两后端整图组合失败；已修复、增加标志检查并重跑全部 17 项通过。Graph ABI 为 20，项目模块需重编；其他设备、真实 Editor 交互及 G1d 未完成的场景与生命周期验收未覆盖。
+
+## G2 ReSTIR GI 项目
+
+状态：IN_PROGRESS。依赖 G1 提供可用输入；新建独立 rlproject、项目模块与 Shader，复用项目内的现有场景资产及元数据。第一版以静态场景、相机运动、一次间接反弹和漫反射为目标，不自动扩展至完整镜面、多反弹或动态物体。
+
+### G2a 项目与间接光基线
+
+状态：IN_PROGRESS。创建项目、构建入口和 Cornell Box 等测试资产；用场景光追数据实现可输出线性 HDR 的单次间接采样，明确直接光组合、材质与光源支持、PDF 和可见性。
+
+- G2a1 DONE（2026 年 11 月 30 日）：新增共享 `sample/Scenes/Assets` 的独立项目与空基底模块，默认 Cornell Box；Release RTX 5060 的 DX12/Vulkan Player 各运行 2 帧，validation errors=0，模块确认场景 AS 和材质输入可用，关闭时分配为零。日志 `out/restir-gi/{dx12,vulkan}.log`；DX12 clear value 和 Vulkan 顶点属性性能警告保留。此轮仅输出 Deferred 直接照明，并未实现 GI；Editor 交互及其他设备未验证。
+- G2a2 IN_PROGRESS：实现单次间接漫反射采样、次级命中材质和光源可见性，按明确的 PDF 估计线性 HDR；对照已有路径追踪参考并记录光源和材质限制。
+  - G2a2a DONE（2026 年 11 月 30 日）：可运行原型增加一次余弦半球采样，读取次级表面，连接方向光与最多两盏矩形面灯并对遮挡做 Ray Query，叠加 Deferred 直接光；RTX 5060 Release 双后端 64² 各两帧 validation errors=0，DX12 与仅直接光图像相比 4096 像素中 1587 个变亮，证据 `out/restir-gi/indirect-final-{dx12,vulkan}` 和 `direct-reference`。仅显示域有限对照，不证明能量正确；环境未命中、点光源、间接镜面和透明表面不支持，尚无累积或时空复用。
+  - G2a2b TODO：补充与高样本参考的线性 HDR 和统计数学验证，确定噪声、偏差及受支持场景；根据结果修复基线并记录限制。
+
+验证与退出：项目在 Editor/Player 加载；双后端同场景与已有路径追踪高样本参考作数值对照，记录不支持的材质、场景及光源。
+
+### G2b Reservoir 与初始候选
+
+状态：IN_PROGRESS。依赖 G2a 原型；实现候选生成、目标权重、reservoir 更新和估计补偿，处理零权重、无效值及数值稳定性，并提供无复用对照。G2a 的线性 HDR 及能量验收仍未完成，不能将候选结果视为已验证的无偏全局光照。
+
+- G2b1 DONE（2026 年 11 月 30 日）：每像素生成四条候选，按贡献亮度选择并按权重总和/候选数补偿，暂存选中次级位置、实例/三角形、重心坐标和随机种子；非有限候选或溢出不参与。RTX 5060 Release 双后端 Cornell 64² 两帧 validation errors=0；独立 CPU 数值模型对权重 1:2:7 做 100 万次试验，选中率 0.099833/0.199712/0.700455，估计均值 0.332777/0.332853/0.333550（期望均为 1/3）。这是模型验证，不是 GPU 统计或整体能量证明；reservoir 仅帧内暂存，尚无时空复用。
+- G2b2 IN_PROGRESS：GPU 共用 reservoir Shader 的已知分布和边界已验证；与不重采样及线性 HDR 高样本参考比较，核对实际路径重评估所需元数据和有效性条件。
+  - GPU 统计（2026 年 11 月 30 日）：RTX 5060 Release DX12/Vulkan 各 65532 组 1:2:7 候选选中率为 0.097616/0.199139/0.703244，补偿后的三个均值为 0.325388/0.331899/0.334878（目标均为 1/3）；零权重、非有限输入、极小正常值及权重总和溢出检查通过。发现 Vulkan 极大数除法下溢，补偿前缩放后双后端通过。`ctest --test-dir out/build/restir-gi -R '^gpu\.(dx12|vulkan)\.restirgi_reservoir$' -V`；场景 Player 双后端两帧无验证错误。极端溢出候选丢弃会有偏，子法线及真实场景能量仍未验收。
+- G2b3 DONE（2026 年 11 月 30 日）：reservoir 保存次级几何法线、辐射、原始方向 PDF 和接收点法线，并在同像素时间合并时保留选中样本的数据；RTX 5060 Release 双后端 reservoir 与历史测试 4/4，读回检查非零样本的法线长度、PDF 范围和有限辐射。依据 [RTXDI ReSTIR GI 接口](https://github.com/NVIDIA-RTX/RTXDI/blob/main/Doc/RestirGI.md) 核对次级顶点与概率契约；当前次级辐射包含视角相关 BRDF，只能用于原接收点，后续跨点复用必须重评估辐射、可见性与映射 Jacobian，并说明偏差。
+
+验证与退出：对已知分布进行统计验证，画面与基线及参考的亮度/误差对照，记录样本数、随机种子与限制。
+
+### G2c 时间复用
+
+状态：IN_PROGRESS。依赖 G2b；保存上一提交帧 reservoir 与表面信息，静态场景相机重投影、几何一致性检查和候选重评估；变化或不兼容时保守丢弃历史。先实现相机与场景完全不变时的同像素复用，运动重投影和逐像素拒绝留待后续。
+
+- G2c1 DONE（2026 年 11 月 30 日）：静止相机和场景同像素合并上一成功提交帧的 reservoir；按相机、光照、TLAS、表面与图集版本以及尺寸保守失效，上一帧候选限制为 64，本帧 4 个。RTX 5060 Release DX12/Vulkan 合成 reservoir 与历史测试共 4/4，覆盖历史从 4→8 至 68 的上限、构图失败不发布、相机/灯光/物体/材质/尺寸变化重置；两后端 Player 的 Cornell 64² 各三帧 validation errors=0。日志 `out/restir-gi/static-temporal-{dx12,vulkan}.log`。此为同一接收点的复用，不支持运动重投影；样本相关性、截断偏差、画质及高样本参考仍待验证。完整条件见 [手册](../manual/build.md#restir-gi-项目基线)。
+- G2c2 IN_PROGRESS：默认关闭 `restirgi.motion-preview`，上一成功提交视图投影到旧像素，筛选接收点位置、法线及材质后重连并重新评估路径；光照、场景版本与尺寸变化仍整帧重置。RTX 5060 Release 双后端 reservoir/历史测试 4/4，Cornell 32² 相机平移后各 704 像素复用、288 像素拒绝；光照变化重置。固定阈值与重连截断可能有偏，反遮挡、其他轨迹、运动时失败提交、线性 HDR 参考及动态物体复用尚未验收，不能默认启用。使用方式见 [手册](../manual/build.md#restir-gi-项目基线)。
+  - 基础映射（2026 年 11 月 30 日）：按引擎裁剪空间约定增加世界点到上一视口的像素映射，Release 双后端 GPU 合成测试覆盖屏幕中心与越界拒绝；该函数尚未接入历史复用，不代表相机运动已支持。
+  - 重连复用（2026 年 11 月 30 日）：空间预览的路径重连与重评估提取为共享函数，准备供运动时间复用调用；Release 双后端历史/空间探针通过。尚未接入上一视图矩阵或运动复用。
+
+验证与退出：验证相机运动、反遮挡、重置与失败提交；与无时域复用及逐帧参考比较 HDR 误差和拖影，明确偏差和动态物体限制。
+
+### G2d 空间复用与验收
+
+状态：IN_PROGRESS。依赖 G2c；邻域候选重评估、几何变换/PDF 修正及可见性，提供复用开关和必要诊断。与同射线预算基线及高样本路径追踪参考比较。
+
+- G2d1 DONE（2026 年 11 月 30 日）：增加从方向 PDF 转换到同一次级顶点面积密度的比值函数；Release DX12/Vulkan 合成 GPU 测试验证距离变化的 4:1 比值及零距离/零 PDF 拒绝，reservoir 与历史专项共 4/4。此函数尚未接入空间复用，复杂几何、可见性、重评估与偏差修正仍待验证。
+- G2d2 IN_PROGRESS：加入默认关闭的项目设置 `restirgi.spatial-preview`，每像素从相邻四像素中选一个候选，检查主表面相似度与重连可见性，重放次级光采样并以面积密度比调整权重；空间结果不反馈到时间历史。RTX 5060 Release 双后端 reservoir/历史测试 4/4，Cornell 32² 有限场景各有 741/1024 像素接受重连、密度比在限定范围且输出有限。相似度、密度比截断、零目标支持域和样本相关性可能带来偏差；缺少遮挡边界专项、跨场景与线性 HDR 高样本参考，暂不默认启用或标记完成。
+
+验证与退出：两个场景、两个后端记录 HDR 误差、亮度、噪声、GPU 时间及显存，检查遮挡边界、相机运动、历史重置和资源生命周期；未验证硬件、材质和偏差明确保留。
+
+### G2e 镜面反射组合管线
+
+状态：IN_PROGRESS（2026 年 12 月 1 日）。新增独立 `restirgi.di-gi-reflections`，在 DI/Deferred 后复用现有镜面反射与 IBL 替换，再叠加 GI 和透明层；原四条管线和默认值不变。验证反射开关、帧间历史和相机运动、图依赖、线性 HDR/可见镜面内容、双后端及旧组合回归。
+
+- G2e1 DONE（2026 年 12 月 1 日）：新增 `restirgi.di-gi-reflections`，DI/Deferred 后复用镜面反射、按粗糙度替换 IBL 镜面，再合成 GI 和透明层；原默认值不变。RTX 5060 Release 双后端专项 10/10（含反射开关、失败后恢复、相机运动、管线切换、透明绘制），原整图组合 2/2；隔离 Editor 双后端启动新管线并正常退出。Gallery 64² 固定视角与 4096 spp PathTracing 的有限 HDR 对照，DI+GI / 新组合 RGB MSE 为 DX12 0.01233 / 0.01129、Vulkan 0.01223 / 0.01119；每种一个种子、未滤波低样本，不证明普遍画质或能量更优。输出 `out/build/restir-reflection-isolated/restir-reflection-*`。
+- 640×360 Gallery 的单次 headless 短测、预热 16/测量 64、validation off：DX12 原/新 GPU Pass 合计 0.311/0.742 ms、RHI 分配峰值 135.3/192.5 MiB；Vulkan 0.320/0.722 ms、133.8/190.7 MiB。桌面另有编辑器运行，Pass 时间不含完整屏障，不代表窗口 FPS、稳定排名或独占 GPU 成本。报告 `out/restir-reflection-perf/`。多粗糙度、其他场景与参考、多设备和真实交互仍待验收。
+- 首先核对现有混合光追反射 Feature 的输入、输出、时域历史、降噪、材质及场景限制，评估与 GI 的组合顺序、资源和生命周期；优先复用现有阶段，不预设镜面部分采用 ReSTIR 或另写反射算法。 初步建议优先评估实时光追：现有 Feature 已有 GGX 镜面采样、环境未命中和 IBL 镜面替换；烘焙环境/探针只能作为成本或兼容性候选，不能直接反映场景变化，是否值得引入需另行评估。
+- 明确镜面反射与 Deferred 环境镜面项的替换或回退关系，避免重复计入；保留直接镜面高光，并检查背景、未命中、粗糙度、透明层及不支持材质的行为。设备能力不足时给出明确诊断。
+- 验证与退出：DX12/Vulkan 在包含金属球和遮挡物的场景中比较关闭/开启反射及高样本 PathTracing 参考，检查反射内容、能量和粗糙度变化；覆盖静止与相机运动、历史重置/失败提交，并记录噪声、GPU 时间、显存和已有反射算法限制。确认原有管线输出及 Editor/Player 选择不回归。此阶段不承诺完整镜面 GI、多次反弹或动态物体。
+
+## 实验平台
+
+目标：一个 Editor 打开不同课题项目；每个项目可使用多个场景、自己编译的渲染节点/管线和自定义配置。C# 管理界面、配置与项目会话，C++ 构建并执行唯一的每帧 Render Graph；Player 消费可持久化的运行描述。维持现有工作台视觉和布局，不建设通用场景编辑器或节点图编辑器。
+
+### E1 项目设置与多场景
+
+状态：DONE（2026 年 11 月 24 日）。项目设置和单活动场景切换已实现；验证及限制见子阶段，后续节点与热更新仍未实现。
+
+#### E1a 项目个人设置
+
+状态：DONE（2026 年 11 月 24 日）。项目 ID 隔离布局/预设，成功应用后保存内置管线与目标帧率；旧布局回读、旧预设手动加载，显式命令行覆盖。Release 托管 32/32，现有 DX12/Vulkan 窗口 smoke 通过，见 `out/experiment-platform/e1a/final-{dx12,vulkan}`。另用临时 smoke DI 注入将复制项目的个人设置启用，DX12 实际恢复 37 FPS 并完成保存/重建自检，见 `persistence-smoke2`；仅 Forward 场景的已保存 Forward 首帧恢复通过，后续 smoke 因其假设默认 Deferred 而停止，见 `forward-only-smoke`。临时注入已撤销，不影响正常隔离模式。未覆盖不兼容保存管线的启动恢复、真实手工交互及其他设备；多场景、项目管线和自定义参数仍属后续子阶段。契约及旧设置行为见 [工作台](../docs/editor-workbench.md#默认布局与交互)。
+
+#### E1b 项目内场景切换
+
+状态：DONE（2026 年 11 月 24 日）。场景目录由原生资产索引提供；Scene 菜单切换、首帧确认后按项目 ID 记录，错误回退；失效上次场景恢复 startScene。相机与临时覆盖从目标场景重新初始化，布局保持项目级。ABI v13 与操作见 [宿主](../docs/editor-host.md)、[工作台](../docs/editor-workbench.md) 和 [手册](../manual/build.md)。
+
+验证：Release 托管 35/35、原生 content.contracts 通过，DX12/Vulkan 完整工作台 smoke 通过（`out/experiment-platform/e1b/smoke-{dx12,vulkan}`）。临时注入的隔离项目窗口探针覆盖两后端场景切换、已保存管线/37 FPS、错误场景回退及正常会话关闭账本；DX12 另覆盖上次场景缺失与文件损坏时恢复默认场景（`scene-probe-*`）。探针注入已撤销；真实手工交互、其他设备与 GPU 故障恢复未验证。
+
+### E2 项目渲染模块与管线
+
+状态：DONE（2026 年 11 月 24 日）。项目清单使用稳定管线 ID 和项目内模块路径；同构建 C++ 模块注册节点并在 Forward 基底中加入 Graph Pass，Editor、Player 和 Sandbox 共用原生图编译/执行。Editor 在现有控件选择和保存管线，候选首帧失败回退；可信项目可通过 CMake 将模块加入引擎构建。接口、示例与构建见 [项目模块](../docs/project-modules.md) 和 [手册](../manual/build.md#项目渲染模块示例)。
+
+验证：Debug/Release 注册合约覆盖版本、重复、缺失及 DLL 生命周期；Release 原生项目图、提交失败和退休合约、托管 36/36、双后端项目渲染与完整工作台 smoke 通过。RTX 5060 双后端窗口/离屏验证项目 Pass、改变后的画面、内置覆盖、项目选择/预设/保存/重开及候选失败回退；缺失模块的项目切换恢复原项目与管线。关闭账本和验证错误为零，既有图形警告保留。证据分别在 `out/experiment-platform/e2-player`、`e2-editor` 和 `e2-sample`；临时窗口探针已撤销。
+
+限制：仅 Forward 基底及现有宿主资源契约，没有项目声明设备需求、自动构建、独立分发或 C++ 热重载。未验证其他设备、设备丢失、人工交互及已应用项目管线后续帧故障恢复；E3/E4 不视为完成。
+
+### E3 C# 配置与管线描述
+
+状态：IN_PROGRESS。依赖 E2；E3a、E3b 已完成，E3c 配置验收仍在进行。按用户确认，优先推进 E3d 的 C++ 项目管线入口；C# 负责操作和参数，既有 C# 管线描述保留兼容。
+
+隔离验证：NuGet 1.4.2 基于 Avalonia 11 编译，加载其面板时在 Avalonia 12.0.5 的
+XAML 模板处因 `TemplateBinding.ProvideValue()` 签名不兼容而抛出 `MissingMethodException`。
+替换模板后，生成字段控件时仍因 `Binding(string, BindingMode)` 签名不兼容而失败。
+将同一源码改为针对 Avalonia 12.0.5 编译后，独立窗口可打开，文本、数字、复选框和
+滑块经程序修改可写回 DTO（`out/experiment-platform/e3-probe`）。这不是完整工作台或
+人工交互验收；发布包崩溃与源码重编译的验证均未改变工作台依赖。
+
+AutoSettingUI 独立工作副本 `D:/Personal/AutoSettingUI` 的提交 `a54b768` 和 `c0de704`
+增加共享源码的 Avalonia 12 包构建入口、无窗口回归测试及发布工作流步骤；.NET 8/9/10
+构建、.NET 10 测试通过。
+本地 NuGet 包的独立窗口探针通过（`out/experiment-platform/e3-package-probe`），旧入口
+以 Avalonia 11.3.3 构建及窗口探针通过（`out/experiment-platform/e3-legacy`）；11.0.0、
+真实人工交互及工作台集成未验证。上述提交及工作流修复 `a6b1d92` 已推送：`v1.4.3`
+因重复获取标签失败；`v1.4.4` 的远程构建、测试和打包通过，但发布返回 NuGet API key
+已过期，七个包均被拒绝。仓库密钥更新后重跑及同标签新建工作流仍返回相同错误；需核对
+`NUGET_API_KEY` 后续已处理，2.0.0 的发布结果见下文。
+
+AutoSettingUI 2.0.0 的独立本地化接口及可选 DynamicLocalization 适配器已随 PR #17
+合并至 main，PR 和标签构建、测试、打包通过。`v2.0.0` 发布时 NuGet 已接收
+`AutoSettingUI.Avalonia`，但 `AutoSettingUI.Avalonia12` 返回 403，后续包未推送。
+重跑后发布工作流成功，NuGet 接收全部八个包。2026 年 11 月 24 日复查公共索引，八个
+2.0.0 包均可见；`AutoSettingUI.Avalonia12` 及依赖从公共源在独立缓存还原，Release/.NET 10
+独立窗口可生成文本、数字、复选框和滑块并写回 DTO（`out/experiment-platform/e3-public`）。
+未逐个还原其余包，也未验证真实人工交互。
+
+#### E3a 依赖与主题接入
+
+状态：DONE（2026 年 11 月 24 日）。编辑器固定 AutoSettingUI.Avalonia12 2.0.0 并加载其
+主题；Release 托管测试 37/37（含生成控件与 DTO 写回），RTX 5060 的 DX12/Vulkan 完整
+工作台 smoke 通过，关闭账本中剩余分配、验证错误和 worker_failed 均为零；已有图形警告
+保留。证据 `out/experiment-platform/e3-public`、`e3-package-smoke/{dx12,vulkan}`；主题
+已载入但工作台尚未展示项目配置控件。未验证真实人工交互或生成数值控件的 Windows UI
+Automation，后续配置界面验收需覆盖。
+
+#### E3b C# 管线描述
+
+状态：DONE（2026 年 11 月 24 日）。C# 注册并导出节点顺序，原生加载后与模块节点合并、
+校验并供 Editor/Player 共用；旧模块管线仍有效。接口及限制见 [项目模块](../docs/project-modules.md)，
+示例步骤见 [手册](../manual/build.md#项目渲染模块示例)。
+
+验证：Release 托管 39/39，原生项目模块、项目内容及双后端 GPU 图测试 4/4；RTX 5060
+双后端 Player 执行计划含 `Example.BlueClear`，截图与原生模块管线逐字节一致；双后端
+Editor 短测应用项目管线，错误节点项目切换探针拒绝目标并恢复原项目及管线，关闭账本
+无剩余分配、验证错误或 worker_failed。证据 `out/experiment-platform/e3-graph`、
+`e3-graph-editor` 和 `e3-switch`；临时切换探针已撤回。已有图形警告保留；手工交互、其他
+设备和更复杂图未验证，描述变更需重新打开项目。
+
+#### E3c 项目配置
+
+状态：IN_PROGRESS。项目提供配置 DTO；以稳定字段 ID 和版本写入可验证的运行值，项目默认、
+个人设置和预设分层，项目会话负责加载、展示与释放，原生渲染节点消费已确认的值快照。
+
+- [ ] 定义 DTO 字段 ID、支持类型、默认值和校验；实现版本化读写、合并与失败不破坏旧值。
+- [ ] 项目作用域加载 DTO，嵌入现有 Render Settings，隔离项目切换与程序集生命周期；验证实际控件与 Windows UI Automation。
+- [ ] 值快照交给原生节点，提供待应用、成功与拒绝状态及持久化策略；Player 使用同一运行描述和默认值。
+- [ ] 补充示例及跨项目隔离、版本不匹配、错误恢复与双后端画面对照，更新文档并提交。
+
+E3c 数据契约已实现：DTO 稳定字段 ID、基础类型、范围和跨字段校验，版本化快照、逐层
+合并与失败不修改原对象；Release 托管 41/41。接口及当前未接入范围见
+[项目模块](../docs/project-modules.md)。
+
+项目 scope 现可从清单加载可信 C# 设置程序集及 DTO，合并项目默认值与个人设置；错误个人
+设置保留文件并回退默认值，scope 关闭请求卸载程序集。Release 托管 46/46，覆盖两项目
+隔离、错误版本/默认值、路径越界、程序集释放和文件不锁定；RTX 5060 双后端 Editor 加载
+临时项目短测正常关闭，见 `out/experiment-platform/e3-settings-load`。界面、个人值保存、
+编辑器个人值传递及真实项目程序集重载仍未实现；控件绑定后能否卸载也未验证。
+
+原生默认值快照现随 `RenderFrame` 提供给项目节点，Graph ABI 升至 3，项目模块需重编；
+Editor/Player 都读取项目默认文件，节点负责验证所需字段和范围。Release 原生模块、内容及
+双后端项目图测试 4/4；RTX 5060 双后端 Player 默认值画面与旧版一致，修改默认值后画面
+改变，Editor 双后端加载设置项目短测通过；证据 `out/experiment-platform/e3-settings-default`、
+`e3-settings-alternate` 和 `e3-settings-default-editor`。编辑器尚未自动提交个人值。
+
+桥接 ABI v15 增加项目快照与常规配置的原子提交及独立请求/应用/拒绝 ID。RTX 5060
+双后端窗口探针覆盖暂停等待、单帧确认、节点拒绝后恢复上一快照以及常规配置覆盖请求；
+退出账本为零，见 `out/experiment-platform/e3-settings-mailbox`、`e3-settings-supersede`。
+临时探针已撤回；Release 双后端完整工作台 smoke 含错误 JSON 不改变状态检查，通过并见
+`out/experiment-platform/e3-mailbox-final`。
+
+项目设置 UI 与个人值、预设保存正在接入，尚未完成子阶段验收。RTX 5060、Release 下
+双后端临时窗口探针验证了控件写回、暂停后单帧确认才保存、预设恢复和重开读取个人值，
+退出账本为零，见 `out/experiment-platform/e3-ui-probe/{dx12,vulkan}-{write2,read2}`；
+临时探针已移除。Release 托管测试 46/46；面板布局调整后仍需复查窗口，项目切换后绑定
+程序集释放、项目设置错误恢复和程序集重载尚未完成验证。
+布局调整后默认项目的 Release 双后端工作台 smoke 通过，见
+`out/experiment-platform/e3-ui-final-smoke`；项目设置窗口仍需复查。
+
+项目设置面板清空 Targets 后，无自定义绑定的隔离 DTO 可在面板关闭后回收（Release 托管
+48/48）；但真实 DX12 工作台展开带数字控件的设置后切换项目，旧程序集仍未释放，见
+`out/experiment-platform/e3-switch-real/dx12`。内存快照显示 Avalonia 12 的全局
+`ReflectionMethodAccessorPlugin` 字典持有旧项目 DTO 类型；临时探针已撤回，具体修复与
+双后端项目切换复验仍待完成，不能将简单控件测试视为完整卸载验收。
+
+2026 年 11 月 30 日：AutoSettingUI 修复后，基于提交 `57924c6` 构建的本地包在
+RTX 5060、Release 下验证了 DX12/Vulkan 数字控件写回、应用、项目切换及旧配置程序集
+卸载，关闭账本与验证错误为零（`out/experiment-platform/e3-local9`）；临时探针已移除。
+RenderLab 的数字控件绑定/卸载回归及托管测试 48/48，CI 正式 2.0.1 构建包也通过托管
+测试。AutoSettingUI 2.0.1 发布工作流成功，8 个包已推送，Editor 与测试依赖已切换正式版本；
+三个所需包从公开 NuGet 独立缓存还原，其余依赖复用本机缓存，普通锁定模式还原通过。
+正式包下 Release 托管测试 48/48，RTX 5060 双后端窗口探针再次验证数字参数应用、项目
+切换及旧程序集卸载，关闭账本与验证错误为零（`out/experiment-platform/e3-public`）。
+临时探针已移除；自定义控件的卸载与其他硬件仍未验证，E3c 的剩余错误恢复和文档验收继续。
+- [ ] 定义项目默认值、个人设置及实验预设合并和保存策略；构建时导出 Player 可消费的描述，验证跨项目隔离、版本不匹配、错误恢复与 Editor/Player 一致性。
+- [ ] 托管测试、真实窗口交互和适用后端验证通过后更新文档、提交。
+
+#### E3d 节点实例参数与管线编排
+
+状态：IN_PROGRESS。按用户确认，项目 C++ 注册管线及构图入口，使用 Context 组织节点、
+按名声明图资源和输出；C# 负责项目作用域、参数 DTO、界面和提交。空图及四条内置
+管线基底均可选择，保留旧 Forward 项目管线和 C# 描述兼容；E3c 余项仍须验收。
+
+- [x] 参数来源与类型安全读取：版本化 JSON 和字段 ID 不变，项目文件与 Editor 使用同一
+  JSON 来源；其他宿主可实现来源并提供不可变快照，缺失值使用显式默认值、类型错误拒绝。
+  CTest 原生合约及 RTX 5060 双后端 GPU 3/3，包含独立来源改变节点 HDR 输出；Release
+  托管 48/48，Editor/Player 双后端示例短测通过，见 `out/experiment-platform/e3-settings-source-{editor,player}`。
+  没有做参数读取性能测量或其他硬件验证；契约见 [项目模块](../docs/project-modules.md)。
+- [ ] 继续验证项目原生管线首帧失败回退、候选切换和在途模块生命周期；完善可复用内置基底和节点目录。
+- [x] 配置迁移入口：项目可转换旧个人设置和预设（含节点字段），结果仍由当前 schema 校验；
+  失败保留原文件，只有实际应用后才保存。Release 托管 52/52，覆盖节点版本转换、
+  预设、错误结果、文件保留和隔离测试中的迁移程序集释放；未验证真实窗口迁移。项目默认文件和
+  Player 不执行托管迁移，契约见 [项目模块](../docs/project-modules.md)。
+- [x] 场景覆盖首个切片：项目级与当前场景编辑可切换，场景保存差异字段，关闭保留数据；
+  切换与编辑在原生帧确认后持久化。Release 托管 54/54，覆盖隔离、继承和错误文件保留；
+  RTX 5060 双后端 Editor 探针验证应用、范围切换、重新打开及 CheckBox 绑定，账本和验证错误为零，
+  见 `out/experiment-platform/e3-scene-override`；双后端故障注入在项目管线出帧后拒绝场景值，
+  验证开关、项目值与禁用文件回退，账本和验证错误为零（`*/rejected3`）。首轮探针过早触发，
+  Forward 先接受后项目管线拒绝；次轮阈值过低导致项目基线无法启动并手动终止，均保留证据。
+  临时探针及故障模块已移除并重建；真实人工交互与其他设备未验收，Player 不读取个人场景
+  覆盖，契约见 [项目模块](../docs/project-modules.md)。
+- [x] 项目示例联合构建：`example_project_all` 部署 C++ 模块及 C# DTO，示例清单引用
+  项目默认快照；原生 `example_project` 仍可单独构建。Release 锁定还原与构建通过，
+  RTX 5060 双后端 Player 三帧及 Editor 短测通过；Editor 探针确认 DTO、两个节点实例和
+  参数应用，关闭账本与验证错误为零，见 `out/experiment-platform/e3-project-all`。
+  临时探针已移除；另将示例复制到仓库外，修改项目内管线 ID 与 Shader，联合构建和双后端
+  Editor/Player 短测通过。NMake 同一构建树切换项目时曾复用旧对象，现按源码目录划分构建
+  子目录；来回切换后各自管线均在 DX12 Player 出帧。首次在 NMake 尚未重新配置时直接构建
+  新增目标失败，重新配置后通过。未验证离线干净机器、其他设备或实际用户交互。
+- [ ] 继续验收节点实例参数的候选拒绝回退、程序集多轮替换及自定义控件释放。
+- [x] 项目跨帧纹理历史：按项目/场景会话、管线、视图、节点和资源隔离双缓冲，
+  描述或调用方 revision 变化时冷启动，成功提交才发布；Graph ABI 4 要求模块重编。
+  RTX 5060 Release 双后端 GPU 与模块合约 3/3，覆盖像素、失败回退、重建及在途释放；
+  托管 50/50，Editor/Player 双后端示例短测见 `out/experiment-platform/e3-history-{editor,player}`。
+  首次 GPU 测试发现 previous 读回后的状态未恢复，修复导出状态后通过。仅支持纹理，
+  相机跳变等语义失效由项目递增 revision；不自动淘汰，其他设备未验证。
+- [x] 项目跨帧 Buffer：同纹理事务和身份隔离，使用普通 Device 内存，帧间为 ShaderRead，
+  Graph ABI 升至 5，项目模块需重编。RTX 5060 Release 双后端项目图及模块合约 3/3，
+  GPU 拷贝读回覆盖首帧、前帧、revision 重建、取消及未发布拒绝；其他硬件、特殊
+  加速结构存储及 Shader Table 未验证或不支持。
+- [x] 课题开发首个切片：项目构图获得目录、Shader 编译目标、只读场景快照和管线/实例
+  隔离的会话状态；示例项目内 HLSL Compute 读取 Deferred GBuffer 和参数，Graph ABI 6 要求重编。
+  RTX 5060 Release 双后端模块合约及 GPU 3/3，状态复用、类型拒绝和管线隔离通过；Player 双后端
+  三帧短测执行该 Pass，参数变化的画面不同，Editor 双后端短测正常、验证错误及退出资源账本为零，
+  证据 `out/experiment-platform/e3-research-compute`。首次构建因测试浮点字面量警告失败，首次
+  Player 双后端因常量缓冲区未按 256 字节对齐而拒绝，修复后通过。Shader 首次同步编译，改动需
+  重开会话；尚未验证其他设备、自动热更新、通用场景资源或完整 ReSTIR GI。
+- [x] 课题光追资源首个切片：项目 Ray Query 节点声明场景 AS、深度、法线及帧参数，
+  项目内 HLSL 输出命中/未命中。RTX 5060 Release 双后端 Player 64² 三帧各显示 106 个
+  命中像素；实例掩码设为零的对照两后端均为零，验证错误和资源余额为零。Editor 双后端
+  短测正常退出、账本为零，证据 `out/experiment-platform/e3-research-compute/*/rayquery-*`。
+  首次像素脚本因本机无 PIL 失败，改用 BMP 标准库读取；仅验证一个场景和设备、有限分辨率，
+  光追基底仍可能执行其他内置工作，不代表完整 ReSTIR GI 或性能验收。
+- [ ] 逐步开放可复用内置阶段和场景资源；不预设完整 ReSTIR GI 已可实现。
+- [ ] Editor/Player、项目隔离与 DX12/Vulkan 实际输出验证通过后更新文档、按验证切片提交。
+
+首个 C++ 管线入口：兼容既有模块的可选构图表支持空基底和 Forward，Context 暴露借用图、
+帧和 Runtime，回调必须指定视口尺寸的 RGBA32F 输出；不为新构图表添加隐式全序边。
+Release 构建通过；RTX 5060 双后端项目图 GPU 测试验证空图无 Forward Pass、指定输出
+的 HDR 像素及缺失输出拒绝，旧模块注册回归通过（CTest 3/3）。Editor 与 Player 使用
+临时项目的双后端短测通过，Editor 验证层零错误和关闭账本零剩余，见
+`out/experiment-platform/e3-cpp-empty-{editor-validation,player}`。示例及接口见
+[项目模块](../docs/project-modules.md)。仅 Final/HDR，空基底仍执行宿主场景准备和显示；
+当时项目节点实例参数、独立历史、可复用阶段、能力声明、人工选择和首次失败回退未验收。
+
+节点实例参数首个切片：C# 项目定义可注册管线/实例/DTO schema，Editor 生成独立控件，
+现有版本化快照以含长度和 schema 版本的字段 ID 保存实例值；C++ `NodeSettingsView` 读取
+对应实例。旧项目级配置可加载，旧节点版本拒绝且个人文件保留，暂不自动迁移。Release
+托管 50/50；RTX 5060 双后端原生合约及 GPU 3/3，覆盖同类型实例独立值和 HDR 输出；
+Editor 双后端窗口探针覆盖编辑、应用、保存、重开和切换后程序集释放，Player 双后端
+示例短测通过，证据 `out/experiment-platform/e3-node-{probe,player}`；最终布局截图见
+`e3-node-layout`。临时探针已移除；未验证其他设备、节点参数候选拒绝回退、复杂自定义控件或跨场景覆盖。
+
+候选管线首帧拒绝复验：RTX 5060、Release、DX12/Vulkan 的真实 Editor 先应用空基底
+项目管线，再选择不设置输出的候选，确认候选被拒绝且上一管线继续出帧；验证错误和关闭
+账本均为零，见 `out/experiment-platform/e3-candidate/{dx12-2,vulkan}`。临时探针已移除；
+未覆盖所有故障阶段或设备丢失。
+
+内置基底扩展：项目 C++ 构图表可选择 Forward、Deferred、Ray Tracing 或 Path Tracing，
+宿主按真实基底校验能力；原有模块的 Forward 描述不变。RTX 5060、Release 下双后端
+项目图 GPU 回归和注册合约 3/3，Editor/Player 双后端以项目 Path Tracing 基底短测通过；
+Editor 关闭连续重绘后仍按实际基底继续累积，见 `out/experiment-platform/e3-base-{editor,player,accumulation}`。
+Release 工作台完整 smoke 双后端通过，见 `out/experiment-platform/e3-base-smoke/{dx12-retry,vulkan}`；
+DX12 首次因焦点相机输入未消费失败，重试通过，保留失败证据 `e3-base-smoke/dx12`。
+项目 Ray Tracing 的反射调试视图及其他设备未验收，Path Tracing 仍要求 Direct 和 Final/HDR。
+
+### E4 资源与项目模块热更新
+
+状态：IN_PROGRESS。按用户授权先打通项目 HLSL 热更新，再实现 C++ 项目管线显式构建和
+重载；C# 设置程序集代码重载留在后续。当前先验证后台编译与依赖快照，再接入渲染事务。
+
+- [x] 原始 HLSL 后台编译基础：预处理记录源码和 include 内容，以预处理快照编译，合并请求并
+  拒绝过期输入；Release `shader.contracts` 1/1，覆盖 DXIL/SPIR-V、依赖变化、错误和恢复。
+  尚未接入文件监视、GPU 发布、Editor 或项目管线，不视为 Shader 热更新完成。
+- [x] HLSL 依赖轮询首个切片：跟踪入口及成功编译的依赖，变化时合并后台请求，失败后有界
+  重试以发现新建的缺失 include；Release `shader.contracts` 1/1，覆盖 include 修改及缺失后恢复。
+  仅 CPU 轮询，尚未接入渲染会话或 GPU 发布；未测大型依赖集的 CPU/I/O 成本。
+- [x] Compute GPU 候选首个切片：渲染 owner 线程准备新代，检查反射布局，提供提交前校验、
+  成功发布和失败拒绝；RTX 5060 Release 下 `shader.contracts` 及双后端项目渲染测试 3/3，
+  GPU 读回验证旧/新代、编译错误、过期输入、显式拒绝、布局变化和恢复。尚未接入项目帧事务、
+  非 Compute Shader、Editor 或 Player 自动调度，不视为热更新整体完成。
+- [x] 项目 Compute Shader 帧事务首个切片：示例项目注册候选，成功提交后切换；构图失败且尚未提交时拒绝并用旧代重试。Editor 对当前项目轮询，错误写日志，Player 在示例构图时轮询；Graph ABI 升至 7，项目模块需重编。RTX 5060 Release `shader.contracts` 和双后端项目渲染测试 3/3，覆盖 include 修改、编译错误、候选构图失败和恢复。
+- [ ] 验证 Editor 实际交互、强制在途资源生命周期及非 Compute Shader；评估依赖轮询成本。
+- [x] 项目 C++ 构建/重载首个切片：项目声明构建命令和候选模块映射；Editor 独立目录编译成功后退休旧会话、替换模块并验证原管线首帧，失败恢复旧模块和场景。Release 托管测试 63/63，覆盖构建失败、部分替换失败、首帧失败、取消及恢复失败；RTX 5060 DX12/Vulkan 编辑器探针成功构建并重载，DX12 注入节点失败后恢复旧 DLL 和原管线、编译失败保持旧会话，两后端关闭账本及验证错误为 0。菜单的人工点击尚未验证；C# 设置程序集构建与代码重载留待后续。
+- [x] 自动项目 C++ 重载首个切片：监听项目声明目录并合并保存事件，源码变化时后台构建；构建期间再次修改会丢弃候选并安排重建，失败保留旧会话且错误进入状态栏和 Log。Release 托管测试 65/65；RTX 5060 DX12/Vulkan 实际编辑器探针验证保存后自动构建和重载，DX12 额外验证编译失败、修改后恢复及构建期间再次保存。使用事件监听，溢出时记录错误并保守重建；项目切换、关闭时并发和监听中断恢复仍需专项验收。
+- [ ] 覆盖反复重载、编译/加载/首帧失败、项目切换和关闭；验证双后端、资源账本及 UI 状态，不要求保留 C++ 对象或时域历史。
+- [ ] 汇总实际运行证据和限制，达到全部退出条件后标记完成并提交。
+
+### E5 代表性课题项目验收
+
+状态：IN_PROGRESS。课题最小基础已做有限验证；完整验收仍依赖 E3d、E4。用项目内的节点、
+Shader、管线、参数、多场景和跨帧资源验证独立课题工作流，检查 Editor/Player、双后端、
+项目切换、构建产物与设置隔离；发现通用接口缺口时补齐并复验。具体 ReSTIR GI 算法不属于本阶段。
+
+基础验证：示例 Compute 管线组合项目 HLSL、DTO、GBuffer 和跨帧历史，以后续帧红色信号确认
+使用历史。RTX 5060 Release 的 DX12/Vulkan Player 在两个场景分别运行首帧及三帧，图像随帧数
+和场景变化；Editor 双后端短测正常，账本及验证错误为零。独立项目的源码和产物见
+`out/experiment-platform/e3-project-all/independent-project`，日志见同目录各后端的
+`combined-*`；项目曾在仓库外完成联合构建，随后复制回 `out` 以保留证据。自动热更新、完整
+资源契约、真实交互、跨设备和独立分发尚未验证，不能视为 E5 整体 DONE。
 
 ## 状态与维护规则
 

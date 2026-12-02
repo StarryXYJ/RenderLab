@@ -54,6 +54,18 @@ renderer::SceneRenderOptions RenderOptions(const Options& options)
         render.view = renderer::SceneView::ReflectionDenoised;
     return render;
 }
+std::string SelectScenePipeline(renderer::SceneRenderer& scene, const Options& options,
+                                renderer::SceneRenderOptions& render)
+{
+    std::string id = options.pipeline;
+    if (!options.pipelineExplicit && !scene.ProjectDefaultPipeline().empty())
+        id = scene.ProjectDefaultPipeline();
+    else if (id == "forward" || id == "deferred" || id == "raytracing" || id == "pathtracing")
+        id = "renderlab." + id;
+    scene.SelectPipeline(id, render);
+    scene.ValidateOptions(render);
+    return id;
+}
 void Statistics::Samples::Add(double value)
 {
     if (!count)
@@ -176,6 +188,7 @@ void Statistics::Save(const std::filesystem::path& path, const Options& options,
                           {"fixedCamera", options.fixedCamera || options.headless},
                           {"configurationMayChange", !options.headless},
                           {"project", options.projectPath},
+                          {"scene", options.scene},
                           {"width", options.width},
                           {"height", options.height},
                           {"quality", options.quality},

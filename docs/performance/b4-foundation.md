@@ -30,7 +30,7 @@ CPU/GPU 提取仅表示是否执行 CPU 视锥测试，不创建 GPU。
 环境预滤波使用固定 32×16 非均匀图像；不代表完整 Renderer 构造时间，也不属于稳定帧成本。
 目前只能说明完整提取远比单独矩阵乘法昂贵，不能从微基准推算固定 FPS 或断言每个内部步骤占比。
 
-场景套件为 `sample/benchmark/foundation.json`，640×360/Medium、validation off、headless serial，
+场景套件为 `tools/benchmark/suites/foundation.json`，640×360/Medium、validation off、headless serial，
 每项每后端三次，每次预热至少 8 帧/1 秒、测量至少 5 秒，重复时交替后端顺序。
 四项 × 两后端 × 三次共 24 次、116445 测量帧；CPU profiling 仅独立诊断 case 开启。
 下表是每次运行均值的等权平均，非窗口吞吐：

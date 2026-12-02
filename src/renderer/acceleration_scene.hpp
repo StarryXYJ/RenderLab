@@ -38,6 +38,7 @@ public:
         std::shared_ptr<rhi::AccelerationStructure> topLevel;
         rendergraph::BufferHandle storage;
         std::vector<Instance> instances;
+        uint64_t revision = 0;
     };
     AccelerationScene(rhi::Runtime& runtime, rendergraph::Pool& pool)
         : runtime_(runtime), pool_(pool)
@@ -57,5 +58,6 @@ private:
     std::shared_ptr<rhi::AccelerationStructure> current_;
     std::vector<Instance> instances_;
     uint64_t completion_ = 0;
+    uint64_t currentRevision_ = 0, nextRevision_ = 0;
 };
 } // namespace renderlab::renderer

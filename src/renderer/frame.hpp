@@ -10,6 +10,8 @@
 
 namespace renderlab::renderer
 {
+struct ProjectSettings;
+class ProjectShaderFrame;
 struct TextureBinding
 {
     uint32_t slot;
@@ -63,6 +65,10 @@ struct DrawPacket
 /** @brief Per-frame immutable inputs; no graph handles or ownership of graph outputs. */
 struct RenderFrame
 {
+    /// Project values are immutable for the frame; graph callbacks must retain what they use.
+    std::shared_ptr<const ProjectSettings> projectSettings;
+    /// Borrowed frame transaction for project shader generations; never retain across frames.
+    ProjectShaderFrame* projectShaders = nullptr;
     struct RayTracingInputs
     {
         std::shared_ptr<rhi::AccelerationStructure> scene;
@@ -87,6 +93,7 @@ struct RenderFrame
         std::vector<BufferBinding> surfaces;
         std::vector<TextureBinding> reflectionTextures;
         std::shared_ptr<rhi::Sampler> sampler;
+        uint64_t accelerationRevision = 0, surfaceRevision = 0, atlasRevision = 0;
         std::string previousRadiance, historyRadiance, previousStatistics, historyStatistics;
         std::string previousDirectRadiance, historyDirectRadiance;
         std::string previousDiffuseRadiance, historyDiffuseRadiance;
@@ -101,5 +108,7 @@ struct RenderFrame
     uint32_t shadowResolution = 1;
     rhi::Format shadowDepthFormat = rhi::Format::D32;
     std::array<float, 4> clearColor = {.02f, .02f, .02f, 1};
+    /// Renderer-local sequence, advanced only after successful scene submissions.
+    uint32_t submissionIndex = 0;
 };
 } // namespace renderlab::renderer

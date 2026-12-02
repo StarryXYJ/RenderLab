@@ -45,7 +45,7 @@ struct IndexedDrawInput
     std::shared_ptr<rhi::Pipeline> reference;
     int32_t queue = 2000;
     uint32_t stencilReference = 0;
-    bool gbuffer = false;
+    bool gbuffer = false, shadow = false;
     bool cpuVisible = true;
 };
 struct IndexedFrameBindings
@@ -77,7 +77,8 @@ public:
     /// Prepare before recording; resources and tables are pinned by graph commands.
     void Build(rendergraph::Graph&, const std::vector<IndexedDrawInput>&,
                const IndexedFrameBindings&, bool indirect, std::vector<DrawPacket>& opaque,
-               std::vector<DrawPacket>& gbuffer, bool gpuCulling = false, bool diagnostics = false);
+               std::vector<DrawPacket>& gbuffer, std::vector<DrawPacket>& shadows,
+               bool gpuCulling = false, bool diagnostics = false);
     /// Seal upload pages only after successful submission. A failed build may be retried.
     void Commit(uint64_t completion);
     IndexedSceneStatistics Statistics() const;

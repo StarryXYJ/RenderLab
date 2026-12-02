@@ -64,6 +64,19 @@ public class ProfilerSnapshotTests
     }
 
     [Test]
+    public void CpuDetailIsOptionalAndUsesMilliseconds()
+    {
+        var root = Fixture();
+        Assert.That(ProfilerSnapshot.Parse(root.ToJsonString()).CpuDetail, Is.Null);
+        root["profile"]!["cpuDetail"] = JsonNode.Parse("""
+            {"asset":1000000,"extract":2000000,"environment":3000000,"pipelineBuild":4000000,"other":5000000,"material":6000000}
+            """);
+        Assert.That(ProfilerSnapshot.Parse(root.ToJsonString()).CpuDetail, Is.EqualTo(new double[] { 1, 2, 3, 4, 5, 6 }));
+        root["profile"]!["cpuDetail"] = null;
+        Assert.That(ProfilerSnapshot.Parse(root.ToJsonString()).CpuDetail, Is.Null);
+    }
+
+    [Test]
     public void ExplicitVisibilityKeepsThePairedGraphIdentity()
     {
         var root = Fixture();

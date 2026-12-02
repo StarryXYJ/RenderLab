@@ -28,8 +28,9 @@ float4 SampleRayMap(uint tile, float2 uv)
     float2 origin = float2(tile % 8, tile / 8) * 66 + 1;
     return RayAtlas.SampleLevel(RaySampler, (origin + saturate(uv) * 64) / 528, 0);
 }
-MaterialSurface EvaluateRaySurface(uint instanceIndex, uint primitive, float2 barycentrics,
-                                   out bool unlit)
+MaterialSurface EvaluateRaySurfaceData(uint instanceIndex, uint primitive, float2 barycentrics,
+                                       float3x4 worldToObject, float3x4 objectToWorld,
+                                       float3 worldRayDirection, out bool unlit)
 {
     RayInstanceData instance = RayInstances[instanceIndex];
     RayMeshData mesh = RayMeshes[instance.mesh];
@@ -49,10 +50,10 @@ MaterialSurface EvaluateRaySurface(uint instanceIndex, uint primitive, float2 ba
         n += float3(vertex.positionNormalX.w, vertex.normalYZUV.xy) * weights[i];
         uv += uvs[i] * weights[i];
     }
-    n = SafeNormalize(mul(n, (float3x3)WorldToObject3x4()));
-    if (dot(n, WorldRayDirection()) > 0) n = -n;
-    float3 p1 = mul(ObjectToWorld3x4(), float4(positions[1] - positions[0], 0));
-    float3 p2 = mul(ObjectToWorld3x4(), float4(positions[2] - positions[0], 0));
+    n = SafeNormalize(mul(n, (float3x3)worldToObject));
+    if (dot(n, worldRayDirection) > 0) n = -n;
+    float3 p1 = mul(objectToWorld, float4(positions[1] - positions[0], 0));
+    float3 p2 = mul(objectToWorld, float4(positions[2] - positions[0], 0));
     float2 d1 = uvs[1] - uvs[0], d2 = uvs[2] - uvs[0];
     float determinant = d1.x * d2.y - d1.y * d2.x;
     if (abs(determinant) > 1e-8)
@@ -78,4 +79,12 @@ MaterialSurface EvaluateRaySurface(uint instanceIndex, uint primitive, float2 ba
     unlit = material.normalFlags.y != 0;
     return surface;
 }
+#ifndef RENDERLAB_RAY_QUERY_SURFACE
+MaterialSurface EvaluateRaySurface(uint instanceIndex, uint primitive, float2 barycentrics,
+                                   out bool unlit)
+{
+    return EvaluateRaySurfaceData(instanceIndex, primitive, barycentrics, WorldToObject3x4(),
+                                  ObjectToWorld3x4(), WorldRayDirection(), unlit);
+}
+#endif
 #endif

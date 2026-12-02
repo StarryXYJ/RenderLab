@@ -2,10 +2,10 @@
 
 2026 年 10 月 26 日，NVIDIA GeForce RTX 5060、MSVC 19.51、DXC 1.9，Release、validation off、1280×720、Medium、Final。项目为 sample/m4/Pbr.rlproject，固定场景相机，GPU profiling 开启。DX12 驱动报告 32.0.15.9174，Vulkan 报告 NVIDIA 591.74。
 
-使用 [配置](../../sample/benchmark/pbr.json) 运行正式工具，每后端 3 次，每次预热至少 5 帧且至少 2 秒，测量至少 10 秒。顺序为 DX12、Vulkan、Vulkan、DX12、DX12、Vulkan；两后端分别采集 2127、4781 帧，共 6908 个原始帧样本，没有剔除尖峰。
+使用 [配置](../../tools/benchmark/suites/pbr.json) 运行正式工具，每后端 3 次，每次预热至少 5 帧且至少 2 秒，测量至少 10 秒。顺序为 DX12、Vulkan、Vulkan、DX12、DX12、Vulkan；两后端分别采集 2127、4781 帧，共 6908 个原始帧样本，没有剔除尖峰。
 
 ```powershell
-python tools/benchmark/run.py sample/benchmark/pbr.json --plots --output out/benchmarks/b1-pbr-release
+python tools/benchmark/run.py tools/benchmark/suites/pbr.json --plots --output out/benchmarks/b1-pbr-release
 ```
 
 测试可执行文件 SHA-256 为 `01b19104e797f064dc9f29f394a8e3a18262e44bd018243de8ad5dbd283acd57`。清单的工作区 sourceRevision 为 7222aff，trackedChanges=true；该字段记录工作区状态，exe hash 才唯一标识本次二进制。紧凑数值与源内容 hash 保存在 [summary.json](b1-pbr-rtx5060/summary.json)。完整本机原始数据、设备/进程日志、截图及分析输出在 out/benchmarks/b1-pbr-release；这些运行产物不纳入源码。

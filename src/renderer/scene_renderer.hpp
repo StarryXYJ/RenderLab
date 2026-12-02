@@ -15,6 +15,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace renderlab::rhi
@@ -24,6 +26,8 @@ class Swapchain;
 } // namespace renderlab::rhi
 namespace renderlab::renderer
 {
+class ProjectModules;
+struct ProjectSettings;
 enum class SceneView
 {
     Final,
@@ -45,6 +49,10 @@ enum class GeometrySubmission
 struct SceneRenderOptions
 {
     PipelineType pipeline = PipelineType::Forward;
+    /// Optional project pipeline; its registered base determines the rendering stages.
+    std::string projectPipeline;
+    /// Optional session override; null uses the project's default settings snapshot.
+    std::shared_ptr<const ProjectSettings> projectSettings;
     GeometrySubmission submission = GeometrySubmission::Direct;
     uint32_t recordingThreads = 1;
     bool asyncCompute = false;
@@ -138,6 +146,7 @@ struct SceneReadback
     /// Optional subsets of scenePrepareNs; zero/unavailable when cpuDiagnostics is false.
     bool cpuDiagnostics = false;
     uint64_t assetUpdateNs = 0, sceneExtractNs = 0, environmentUpdateNs = 0;
+    uint64_t pipelineBuildNs = 0, materialPrepareNs = 0;
     IndexedSceneStatistics indexedScene;
     IndexedCullDiagnostics culling;
     uint64_t sceneUploadBytes = 0;
@@ -152,18 +161,29 @@ struct RaySceneStatistics
 class SceneRenderer final
 {
 public:
-    /// @brief Loads the project, compiles scene shaders and synchronously uploads static assets.
+    /// @brief Loads a scene by asset ID or Assets-relative path; empty selects the start scene.
     SceneRenderer(rhi::Runtime&, shader::Target, const std::filesystem::path& project,
-                  const std::filesystem::path& engineShaders);
+                  const std::filesystem::path& engineShaders, std::string_view sceneId = {},
+                  std::shared_ptr<const ProjectModules> modules = {});
     ~SceneRenderer();
     SceneRenderer(const SceneRenderer&) = delete;
     SceneRenderer& operator=(const SceneRenderer&) = delete;
+    /// Registered project pipeline IDs and the optional project-authored default.
+    std::vector<std::string> ProjectPipelines() const;
+    std::string_view ProjectDefaultPipeline() const;
+    /// Whether the selected project pipeline needs frames while the view is static.
+    bool ProjectPipelineContinuous(std::string_view id) const;
+    /// Resolve a stable built-in or project ID without publishing the options.
+    void SelectPipeline(std::string_view id, SceneRenderOptions& options) const;
     /// @brief Owner-thread editable scene; apply changes between Render calls.
     scene::Scene& Document();
     /// Validate composition/material compatibility before changing an interactive selection.
     void ValidatePipeline(PipelineType pipeline);
     /// Owner-thread preflight for an interactive configuration before changing the active view.
     void ValidateOptions(const SceneRenderOptions& options);
+    /// Poll registered project shaders on the render owner; true when a candidate needs a frame.
+    bool PollProjectShaders(std::string_view pipeline);
+    std::vector<std::string> TakeProjectShaderDiagnostics();
     const scene::Snapshot& LastSnapshot() const;
     const std::map<std::string, assets::Model>& Models() const;
     rhi::UploadPool::Statistics UploadStatistics() const;
@@ -178,6 +198,10 @@ public:
                          const std::filesystem::path& dump = {}, SceneRenderOptions options = {});
 
 private:
+    SceneReadback RenderAttempt(std::shared_ptr<rhi::Texture> target, rhi::State initial,
+                                rhi::Swapchain* swapchain, bool readback,
+                                const std::filesystem::path& dump, SceneRenderOptions options,
+                                class ProjectShaderFrame& shaderFrame);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

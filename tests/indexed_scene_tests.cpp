@@ -78,6 +78,18 @@ void Scene(rhi::Runtime& runtime, shader::Target target, const std::filesystem::
         const auto indexedFrame =
             renderer.Render(color, rhi::State::CopySource, nullptr, true, {}, options);
         const auto indexed = Pixels(runtime, indexedFrame, width, height);
+        const auto shadowCounts = [](const auto& plan)
+        {
+            for (const auto& pass : plan->passes)
+                if (pass.name == "MainLight.Shadow" && pass.live)
+                    return std::pair{pass.commands.direct, pass.commands.directInstances};
+            return std::pair<uint64_t, uint64_t>{};
+        };
+        const auto classicShadow = shadowCounts(reference.graphSnapshot);
+        const auto indexedShadow = shadowCounts(indexedFrame.graphSnapshot);
+        Require(indexedShadow.second == classicShadow.second &&
+                    indexedShadow.first <= classicShadow.first,
+                "Indexed directional shadows changed caster coverage or increased draw calls");
         options.submission = GeometrySubmission::CpuIndirect;
         const auto indirectFrame =
             renderer.Render(color, rhi::State::CopySource, nullptr, true,
@@ -471,11 +483,11 @@ void Scene(rhi::Runtime& runtime, shader::Target target, const std::filesystem::
                                     compiled.package->interfaces.front());
         std::vector<IndexedDrawInput> oversized(IndexedInstanceCapacity + 1);
         rendergraph::Graph graph;
-        std::vector<DrawPacket> opaque, gbuffer;
+        std::vector<DrawPacket> opaque, gbuffer, shadows;
         bool rejected = false;
         try
         {
-            oversizedScene.Build(graph, oversized, {}, true, opaque, gbuffer, true);
+            oversizedScene.Build(graph, oversized, {}, true, opaque, gbuffer, shadows, true);
         }
         catch (const std::invalid_argument& error)
         {

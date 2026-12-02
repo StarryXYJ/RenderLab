@@ -24,9 +24,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string DeviceError => viewport.DeviceSwitch.Error;
     public IReadOnlyList<string> Pipelines { get; } = ["Forward", "Deferred", "Ray Tracing", "Path Tracing"];
     public RenderSettingsViewModel Settings { get; }
+    [ObservableProperty] private ProjectSettingsViewModel? projectSettings;
     public string PauseLabel => IsPaused ? "Resume viewport" : "Pause viewport";
     public string PauseGlyph => IsPaused ? "\uE768" : "\uE769";
-    public string SceneName { get; }
+    [ObservableProperty] private string sceneName = "";
     public bool IsSmokeTest { get; }
 
     [ObservableProperty]
@@ -70,7 +71,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedPipelineIndexChanged(int oldValue, int newValue)
     {
-        if (restoringSettings)
+        if (restoringSettings || newValue < 0)
         {
             return;
         }

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <TargetFramework>net10.0</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
@@ -8,10 +9,12 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="RenderLab.Editor.Tests" />
+    <ProjectReference Include="../../../project/managed/RenderLab.Project/RenderLab.Project.csproj" />
     <PackageReference Include="Avalonia" Version="12.0.5" />
     <PackageReference Include="Avalonia.Desktop" Version="12.0.5" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.5" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.0.5" />
+    <PackageReference Include="AutoSettingUI.Avalonia12" Version="2.0.1" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
@@ -27,12 +30,25 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="$(NativeBuildDir)/renderlab_editor_bridge.dll;$(NativeBuildDir)/dxcompiler.dll;$(NativeBuildDir)/WinPixEventRuntime.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="$(NativeBuildDir)/shaders/RenderLab/**/*" Link="shaders/RenderLab/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <RequiredNativeShader Include="$(RenderLabRoot)shaders/RenderLab/**/*" />
   </ItemGroup>
-  <Target Name="CheckNativeBridge" BeforeTargets="PrepareForBuild">
+  <Target Name="CollectNativeShaders" BeforeTargets="AssignTargetPaths" DependsOnTargets="CheckNativeBridge">
+    <ItemGroup>
+      <NativeShader Include="$(NativeBuildDir)/shaders/RenderLab/**/*" />
+      <None Include="@(NativeShader)" Link="shaders/RenderLab/%(NativeShader.RecursiveDir)%(NativeShader.Filename)%(NativeShader.Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+  <Target Name="BuildNativeBridge" BeforeTargets="PrepareForBuild"
+          Condition="'$(BuildingInsideVisualStudio)' == 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec UseUtf8Encoding="Always" Command="pwsh -NoProfile -ExecutionPolicy Bypass -File &quot;$(RenderLabRoot)tools/build-editor-native.ps1&quot; -NativeBuildDir &quot;$(NativeBuildDir)&quot; -Configuration &quot;$(Configuration)&quot;" />
+  </Target>
+  <Target Name="WriteNativeBuildInfo" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <WriteLinesToFile File="$(TargetDir)renderlab-native-build.txt" Lines="$(NativeBuildDir)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="CheckNativeBridge" BeforeTargets="PrepareForBuild" DependsOnTargets="BuildNativeBridge"
+          Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="!Exists('$(NativeBuildDir)/renderlab_editor_bridge.dll')" Text="Build the renderlab_editor_bridge CMake target first, or set NativeBuildDir." />
     <Error Condition="!Exists('$(NativeBuildDir)/shaders/RenderLab/%(RequiredNativeShader.RecursiveDir)%(RequiredNativeShader.Filename)%(RequiredNativeShader.Extension)')" Text="Native shader %(RequiredNativeShader.Identity) is missing from $(NativeBuildDir). Rebuild the renderlab_editor_bridge CMake target for this configuration, then build the editor again." />
   </Target>

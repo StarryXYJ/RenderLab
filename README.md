@@ -35,7 +35,7 @@ cmake --preset windows-release
 - [设计复查](design/design-review.md)：参考项目、设计风险与取舍。
 - [工程约定](manual/conventions.md)：编码、换行、格式、命名和文件管理。
 - [构建与运行](manual/build.md)：工具链、CMake 预设、测试和启动参数。
-- [场景与样例](sample/m4/README.md)：PBR、阴影和管线切换场景。
+- [场景与样例](sample/Scenes/README.md)：PBR、阴影和管线切换场景。
 - [Deferred](docs/deferred-pipeline.md)、[Ray Tracing](docs/raytracing.md)：GBuffer、加速结构、ShaderTable 与混合反射。
 - [协作约定](AGENTS.md)：后续修改与阶段维护要求。
 
@@ -71,7 +71,7 @@ chcp 65001
 cmake --preset windows-debug
 cmake --build --preset windows-debug --parallel 4
 ctest --preset windows-debug
-./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --project sample/m4/RayTracing.rlproject --debug-panel
+./out/build/windows-debug/renderlab_sandbox.exe --backend dx12 --project sample/Scenes/RenderLab.rlproject --debug-panel
 ```
 
 完整双后端 GPU 验证及环境要求见构建说明，后续工作由阶段计划维护。

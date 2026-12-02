@@ -6,7 +6,7 @@
 
 Windows x64、MSVC 19.51 / CMake NMake、NVIDIA GeForce RTX 5060；Debug/Release 分别使用 `out/build/m5-nmake` 与 `out/build/m5-release`。性能使用 Release、validation off、CPU profiling on、257×193、Deferred、固定相机、最终颜色；每次至少预热 4 帧与 0.25 秒，测量至少 2 秒，两个重复。CPU 探针包含自身墙钟读数与跨线程汇总开销，不能与 profiling off 的 M6.2 数字直接比较。
 
-配置 [parallel-recording.json](../../sample/benchmark/parallel-recording.json) 比较 64 候选 Direct/GpuCulled、4096 候选 IndexedDirect/GpuCulled，以及请求 1/4 线程。场景来自 `gpu.dx12.indexed_scene` 生成的固定规模项目，没有另改相机、照明、材质或物体布局来制造并行收益。一个 Pass 内不拆绘制；实际分块数由各次捕获的 `scene-plan.json` 核对，可能低于请求线程数。
+配置 [parallel-recording.json](../../tools/benchmark/suites/parallel-recording.json) 比较 64 候选 Direct/GpuCulled、4096 候选 IndexedDirect/GpuCulled，以及请求 1/4 线程。场景来自 `gpu.dx12.indexed_scene` 生成的固定规模项目，没有另改相机、照明、材质或物体布局来制造并行收益。一个 Pass 内不拆绘制；实际分块数由各次捕获的 `scene-plan.json` 核对，可能低于请求线程数。
 
 首轮在 4096 候选的经典 Direct 路径触及既有 DX12 descriptor page budget 上限，完整失败清单与前八次结果保留在 `out/m63-benchmark`，不计入最终套件。没有扩大预算或修改此上限；改用已有索引场景表的 IndexedDirect 对照，仍逐对象调用 Draw，避免把描述符容量限制当成并行录制的结果。4096 候选 Direct 不属于本轮支持或性能结论。
 
@@ -14,7 +14,7 @@ Windows x64、MSVC 19.51 / CMake NMake、NVIDIA GeForce RTX 5060；Debug/Release
 
 ```powershell
 ctest --test-dir out/build/m5-release -R 'recording.contracts|indexed_scene' --output-on-failure
-python tools/benchmark/run.py sample/benchmark/parallel-recording.json --exe out/build/m5-release/renderlab_player.exe --output out/benchmarks/parallel-recording
+python tools/benchmark/run.py tools/benchmark/suites/parallel-recording.json --exe out/build/m5-release/renderlab_player.exe --output out/benchmarks/parallel-recording
 ```
 
 示例配置默认引用 `windows-release` 中生成的场景；本轮实际把路径对应为 `m5-release` 并保存为 `out/m63-suite-prepared.json`，最终原始运行在 `out/m63-benchmark-prepared`。输入清单、样本/报告/截图 hash、构建二进制与 Shader hash，以及每次完整均值保存于 [summary.json](m6-parallel-recording/summary.json)。其中 sourceRevision 是父提交，trackedChanges=true；实际测试二进制由其 SHA-256 标识，不宣称使用已提交干净树构建。

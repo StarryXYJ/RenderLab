@@ -57,7 +57,7 @@ AccelerationScene::Prepared AccelerationScene::Build(Graph& graph, std::vector<I
             graph.ImportBuffer("RayTracing.SceneAS", current_->storage,
                                {rhi::State::AccelerationStructureRead, true, completion_});
         graph.Export(storage, rhi::State::AccelerationStructureRead);
-        return {current_, storage, std::move(instances)};
+        return {current_, storage, std::move(instances), currentRevision_};
     }
     rhi::AccelerationStructureDesc description;
     description.name = "RayTracing.SceneAS";
@@ -87,7 +87,7 @@ AccelerationScene::Prepared AccelerationScene::Build(Graph& graph, std::vector<I
     pass.Execute([=](ComputeContext& context)
                  { context.BuildAccelerationStructure(top, built, temporary); });
     graph.Export(built, rhi::State::AccelerationStructureRead);
-    return {top, built, std::move(instances)};
+    return {top, built, std::move(instances), ++nextRevision_};
 }
 
 void AccelerationScene::Commit(Prepared prepared, uint64_t completion)
@@ -96,5 +96,6 @@ void AccelerationScene::Commit(Prepared prepared, uint64_t completion)
     current_ = std::move(prepared.topLevel);
     instances_ = std::move(prepared.instances);
     completion_ = completion;
+    currentRevision_ = prepared.revision;
 }
 } // namespace renderlab::renderer

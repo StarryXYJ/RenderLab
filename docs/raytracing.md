@@ -77,8 +77,8 @@ The shadow ray mask is bit 0; bit 1 reserves the same opaque scene for surface-r
 Material ShadowCaster policy controls bit 0. Transparent geometry continues through the Forward
 transparent pass and does not enter the AS. Masked materials currently produce an explicit
 unsupported-material diagnostic because alpha candidate evaluation is not implemented.
-The reference `sample/m4/RayTracing.rlproject` shares the existing asset directory and contains
-only an opaque floor, sphere and cube; it can switch among all three implemented compositions.
+The RayTracing scene in `sample/Scenes/RenderLab.rlproject` contains an opaque floor, sphere and
+cube; it can switch among all three implemented compositions.
 
 `RayTracing.Shadows` reads `CameraDepth`, world-space GBuffer normals, main-light parameters and
 the TLAS. It writes an `RGBA8_UNORM` `RayTracing.ShadowVisibility` texture before Deferred Lighting.

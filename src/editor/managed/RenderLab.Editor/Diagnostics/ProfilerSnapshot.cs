@@ -11,6 +11,7 @@ internal sealed record ProfilerSnapshot(GraphSnapshot Graph, ProfilerPassRow[] P
     ulong? GpuVisible, bool TimingEnabled, bool ReadbackEnabled)
 {
     internal ProfilerMetric[] Metrics { get; init; } = [];
+    internal double[]? CpuDetail { get; init; }
     internal static ProfilerSnapshot Parse(string json)
     {
         var graph = GraphSnapshot.Parse(json);
@@ -33,6 +34,12 @@ internal sealed record ProfilerSnapshot(GraphSnapshot Graph, ProfilerPassRow[] P
                 timing.ValueKind == JsonValueKind.Undefined ? "N/A" : Ms(timing, "ns"));
         }).ToArray();
         var cpu = profile.GetProperty("cpuNs");
+        double[]? cpuDetail = null;
+        if (profile.TryGetProperty("cpuDetail", out var detail) && detail.ValueKind == JsonValueKind.Object)
+        {
+            cpuDetail = new[] { "asset", "extract", "environment", "pipelineBuild", "other", "material" }
+                .Select(key => detail.GetProperty(key).GetDouble() / 1e6).ToArray();
+        }
         var commandRows = plan.GetProperty("passes").EnumerateArray().Where(p => p.GetProperty("live").GetBoolean()).ToArray();
         ulong Sum(string key) => commandRows.Aggregate(0ul, (value, pass) => value + pass.GetProperty("commands").GetProperty(key).GetUInt64());
         var summary = $"{graph.Backend} · frame {graph.Frame} · config {graph.Config} · session {graph.Session} · topology {graph.Topology}\n" +
@@ -55,6 +62,7 @@ internal sealed record ProfilerSnapshot(GraphSnapshot Graph, ProfilerPassRow[] P
         return new(graph, passes, summary, details, profile.GetProperty("gpuVisible").ValueKind == JsonValueKind.Null ? null : profile.GetProperty("gpuVisible").GetUInt64(),
             profile.GetProperty("timingEnabled").GetBoolean(), profile.GetProperty("readbackEnabled").GetBoolean())
         {
+            CpuDetail = cpuDetail,
             Metrics =
             [
                 new("CPU Tick", Ms(cpu, "frame"), "Native viewport wall time; nested CPU intervals overlap."),

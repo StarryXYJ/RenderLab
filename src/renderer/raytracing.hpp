@@ -61,7 +61,28 @@ public:
     RayReflectionFeature() : RenderFeature("RayTracing.Reflections", {"Deferred.Lighting"}) {}
     void Build(rendergraph::Graph&, const RenderFrame&) override;
 };
-/** @brief Independent primary-ray tracing and progressive HDR accumulation. */
+/** @brief Trace primary paths and publish raw radiance and guides to the graph. */
+class PathTraceFeature final : public RenderFeature
+{
+public:
+    PathTraceFeature() : RenderFeature("PathTracing.Trace") {}
+    void Build(rendergraph::Graph&, const RenderFrame&) override;
+};
+/** @brief Accumulate path radiance and statistics into prepared history resources. */
+class PathAccumulateFeature final : public RenderFeature
+{
+public:
+    PathAccumulateFeature() : RenderFeature("PathTracing.Accumulate", {"PathTracing.Trace"}) {}
+    void Build(rendergraph::Graph&, const RenderFrame&) override;
+};
+/** @brief Resolve accumulated radiance through the configured display reconstruction. */
+class PathDisplayFeature final : public RenderFeature
+{
+public:
+    PathDisplayFeature() : RenderFeature("PathTracing.Display", {"PathTracing.Accumulate"}) {}
+    void Build(rendergraph::Graph&, const RenderFrame&) override;
+};
+/** @brief Compatibility feature assembling the three path tracing stages. */
 class PathTracingFeature final : public RenderFeature
 {
 public:

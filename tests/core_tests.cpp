@@ -62,6 +62,19 @@ int main()
         RequireInvalid([] { ParseOptions(std::array{"--adapter"sv, "3junk"sv}); });
         RequireInvalid([] { ParseOptions(std::array{"--validation"sv, "maybe"sv}); });
         RequireInvalid([] { ParseOptions(std::array{"--report"sv}); });
+        RequireInvalid([] { ParseOptions(std::array{"--scene"sv, "Pbr.scene"sv}); });
+        RequireInvalid(
+            [] { ParseOptions(std::array{"--project"sv, "test.rlproject"sv, "--scene"sv, ""sv}); });
+        RequireInvalid(
+            []
+            {
+                ParseOptions(std::array{"--project"sv, "test.rlproject"sv, "--scene-test"sv,
+                                        "--scene"sv, "Pbr.scene"sv});
+            });
+        Require(
+            ParseOptions(std::array{"--project"sv, "test.rlproject"sv, "--scene"sv, "Pbr.scene"sv})
+                    .scene == "Pbr.scene",
+            "Scene selector was not parsed");
         RequireInvalid([] { ParseOptions(std::array{"--window-test"sv, "--headless"sv}); });
         RequireInvalid([] { ParseOptions(std::array{"--frames"sv, "1"sv, "--headless"sv}); });
         RequireInvalid([] { ParseOptions(std::array{"--frames"sv, "-1"sv}); });
@@ -106,6 +119,9 @@ int main()
                                     "--view"sv, "reflection-denoised"sv, "--denoise"sv, "off"sv});
         Require(!denoise.reflectionDenoise && denoise.view == "reflection-denoised",
                 "Spatial denoise options were not parsed independently");
+        Require(denoise.pipelineExplicit &&
+                    !ParseOptions(std::array{"--project"sv, "p"sv}).pipelineExplicit,
+                "Explicit pipeline override must be distinguished from the default");
         RequireInvalid([] { ParseOptions(std::array{"--profile"sv, ""sv}); });
         RequireInvalid([] { ParseOptions(std::array{"--benchmark"sv, "0"sv}); });
         RequireInvalid([] { ParseOptions(std::array{"--debug-panel"sv, "--headless"sv}); });

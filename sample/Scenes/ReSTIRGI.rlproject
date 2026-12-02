@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "d69204def4a34367bda0e5555bf89f0a",
+  "assets": "Assets",
+  "library": "Library",
+  "startScene": "64fcbfba28d35fa19128eed10b4bd5b2",
+  "rendering": {
+    "version": 1,
+    "modules": [
+      "Library/Modules/restirgi.dll"
+    ],
+    "defaultPipeline": "restirgi.baseline"
+  },
+  "reload": {
+    "version": 1,
+    "buildOnOpen": true,
+    "watch": ["ReSTIRGISource"],
+    "command": "pwsh",
+    "arguments": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "ReSTIRGISource/build-reload.ps1"],
+    "artifacts": [
+      { "candidate": "restirgi.dll", "module": "Library/Modules/restirgi.dll" }
+    ]
+  }
+}

@@ -2,6 +2,7 @@
 
 #include "renderer/deferred.hpp"
 #include "renderer/forward.hpp"
+#include "renderer/project_module.h"
 #include "renderer/raytracing.hpp"
 #include "rendergraph/graph.hpp"
 
@@ -53,6 +54,48 @@ RenderPipelineBuilder& RenderPipelineBuilder::AddFeature(std::shared_ptr<RenderF
         throw std::invalid_argument("Unknown render feature stage");
     }
     return Append(std::move(feature), order);
+}
+RenderPipelineBuilder& RenderPipelineBuilder::AddBuiltinStage(BuiltinStage stage,
+                                                              std::string dependency)
+{
+    if (stage != BuiltinStage::Transparent && !dependency.empty())
+        throw std::invalid_argument("Only transparent stage accepts a dependency override");
+    const auto add = [&](std::shared_ptr<RenderFeature> feature, uint32_t order, uint32_t needs)
+        -> RenderPipelineBuilder&
+    {
+        Append(std::move(feature), order);
+        preparationRequirements_ |= needs;
+        return *this;
+    };
+    switch (stage)
+    {
+    case BuiltinStage::ForwardOpaque:
+        return add(std::make_shared<OpaqueFeature>(), 1, 0);
+    case BuiltinStage::GBuffer:
+        return add(std::make_shared<GBufferFeature>(), 1, RENDERLAB_PROJECT_REQUIRE_GBUFFER_INPUTS);
+    case BuiltinStage::RayShadows:
+        return add(std::make_shared<RayQueryShadowFeature>(), 2,
+                   RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                       RENDERLAB_PROJECT_REQUIRE_RAY_SHADOW_INPUTS);
+    case BuiltinStage::DeferredLighting:
+        return add(std::make_shared<DeferredLightingFeature>(), 3,
+                   RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS);
+    case BuiltinStage::RayReflections:
+        return add(std::make_shared<RayReflectionFeature>(), 4,
+                   RENDERLAB_PROJECT_REQUIRE_DEFERRED_INPUTS |
+                       RENDERLAB_PROJECT_REQUIRE_REFLECTION_INPUTS);
+    case BuiltinStage::Transparent:
+        if (dependency.empty())
+            dependency = "Forward.Opaque";
+        return add(std::make_shared<TransparentFeature>(std::move(dependency)), 5, 0);
+    case BuiltinStage::PathTrace:
+        return add(std::make_shared<PathTraceFeature>(), 1, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
+    case BuiltinStage::PathAccumulate:
+        return add(std::make_shared<PathAccumulateFeature>(), 3, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
+    case BuiltinStage::PathDisplay:
+        return add(std::make_shared<PathDisplayFeature>(), 5, RENDERLAB_PROJECT_REQUIRE_PATH_INPUTS);
+    }
+    throw std::invalid_argument("Unknown built-in render stage");
 }
 void RenderPipeline::Build(rendergraph::Graph& graph, const RenderFrame& frame) const
 {
@@ -137,13 +180,13 @@ RenderPipelineBuilder CreatePipeline(PipelineType type, PipelineOptions options)
     RenderPipelineBuilder pipeline;
     if (type == PipelineType::Forward)
     {
-        pipeline.Append(std::make_shared<OpaqueFeature>(), 1);
+        pipeline.AddBuiltinStage(BuiltinStage::ForwardOpaque);
         if (options.copyOpaqueColor)
             pipeline.Append(
                 std::make_shared<ColorSnapshotFeature>("CameraColor", "OpaqueColor",
                                                        std::vector<std::string>{"Forward.Opaque"}),
                 3);
-        pipeline.Append(std::make_shared<TransparentFeature>(), 5);
+        pipeline.AddBuiltinStage(BuiltinStage::Transparent);
         if (options.copyAfterTransparentColor)
             pipeline.Append(std::make_shared<ColorSnapshotFeature>(
                                 "CameraColor", "AfterTransparentColor",
@@ -152,19 +195,22 @@ RenderPipelineBuilder CreatePipeline(PipelineType type, PipelineOptions options)
     }
     else if (type == PipelineType::Deferred || type == PipelineType::RayTracing)
     {
-        pipeline.Append(std::make_shared<GBufferFeature>(), 1);
+        pipeline.AddBuiltinStage(BuiltinStage::GBuffer);
         if (type == PipelineType::RayTracing)
-            pipeline.Append(std::make_shared<RayQueryShadowFeature>(), 2);
-        pipeline.Append(std::make_shared<DeferredLightingFeature>(), 3);
+            pipeline.AddBuiltinStage(BuiltinStage::RayShadows);
+        pipeline.AddBuiltinStage(BuiltinStage::DeferredLighting);
         if (type == PipelineType::RayTracing)
-            pipeline.Append(std::make_shared<RayReflectionFeature>(), 4);
-        pipeline.Append(std::make_shared<TransparentFeature>(type == PipelineType::RayTracing
-                                                                 ? "RayTracing.Reflections"
-                                                                 : "Deferred.Lighting"),
-                        5);
+            pipeline.AddBuiltinStage(BuiltinStage::RayReflections);
+        pipeline.AddBuiltinStage(BuiltinStage::Transparent,
+                                 type == PipelineType::RayTracing ? "RayTracing.Reflections"
+                                                                  : "Deferred.Lighting");
     }
     else if (type == PipelineType::PathTracing)
-        pipeline.Append(std::make_shared<PathTracingFeature>(), 1);
+    {
+        pipeline.AddBuiltinStage(BuiltinStage::PathTrace);
+        pipeline.AddBuiltinStage(BuiltinStage::PathAccumulate);
+        pipeline.AddBuiltinStage(BuiltinStage::PathDisplay);
+    }
     return pipeline;
 }
 } // namespace renderlab::renderer

@@ -3,7 +3,9 @@
     <RenderLabRoot>$(MSBuildThisFileDirectory)</RenderLabRoot>
     <BaseOutputPath>$(RenderLabRoot)out/dotnet/$(MSBuildProjectName)/bin/</BaseOutputPath>
     <BaseIntermediateOutputPath>$(RenderLabRoot)out/dotnet/$(MSBuildProjectName)/obj/</BaseIntermediateOutputPath>
-    <NativeBuildDir Condition="'$(NativeBuildDir)' == ''">$(RenderLabRoot)out/build/windows-release</NativeBuildDir>
+    <MSBuildProjectExtensionsPath Condition="'$(MSBuildProjectName)' == 'RenderLab.Editor'">$(BaseIntermediateOutputPath)$(Configuration)/</MSBuildProjectExtensionsPath>
+    <NativeBuildDir Condition="'$(NativeBuildDir)' == '' and '$(Configuration)' == 'Debug'">$(RenderLabRoot)out/build/editor-debug</NativeBuildDir>
+    <NativeBuildDir Condition="'$(NativeBuildDir)' == ''">$(RenderLabRoot)out/build/editor-release</NativeBuildDir>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

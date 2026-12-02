@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -148,6 +149,14 @@ internal sealed class SmokeTest
                     Require(Task.Run(() => NativeMethods.GetStats(host.Session, out _)).GetAwaiter().GetResult() == 3,
                         "Wrong-thread access was accepted.");
                     Require(NativeMethods.Configure(host.Session, 99, 0, 0) == 1, "Invalid pipeline accepted.");
+                    var priorProjectStatus = window.ViewportService.ProjectSettingsState;
+                    var malformedConfig = window.ViewportService.EditableConfig;
+                    malformedConfig.RequestId = window.ViewportService.Configuration.RequestedId + 1;
+                    var malformedJson = Encoding.UTF8.GetBytes("{");
+                    Require(NativeMethods.ConfigureProject(host.Session, in malformedConfig, malformedJson,
+                        (uint)malformedJson.Length) == 1, "Malformed project settings were accepted.");
+                    Require(NativeMethods.GetProjectSettingsState(host.Session, out var afterProjectStatus) == 0 &&
+                        afterProjectStatus.Equals(priorProjectStatus), "Invalid project settings changed the state.");
                     window.ViewModel.SelectedPipelineIndex = 99;
                     Require(window.ViewModel.SelectedPipelineIndex == 1 && window.ViewModel.ErrorText.Length > 0,
                         "Rejected renderer settings did not restore the view model selection.");
@@ -538,14 +547,14 @@ internal sealed class SmokeTest
                     window.Docks.Show("Profiler");
                     var profileConfig = window.ViewportService.EditableConfig;
                     profileConfig.Submission = 3; profileConfig.Pipeline = 2; profileConfig.Continuous = 1;
-                    profileConfig.Profiling = 1; profileConfig.Flags &= ~32u;
+                    profileConfig.Profiling = 1; profileConfig.Flags = (profileConfig.Flags & ~32u) | 128u;
                     window.ViewportService.Submit(profileConfig);
                     break;
                 case 35:
                     if (window.ViewportService.Configuration.Status != 2 || window.ViewportService.Configuration.Applied.Submission != 3 ||
                         window.ProfilerModel.Current is not { } profile || profile.Graph.Config != stats.ConfigRevision ||
                         profile.Graph.Config != window.ViewportService.Configuration.AppliedId) { --stage; break; }
-                    Require(window.GetVisualDescendants().OfType<ProfilerView>().Any() && profile.Passes.Any(p => p.Indirect > 0) && profile.GpuVisible is null,
+                    Require(window.GetVisualDescendants().OfType<ProfilerView>().Any() && profile.Passes.Any(p => p.Indirect > 0) && profile.GpuVisible is null && profile.CpuDetail is { Length: 6 },
                         "Profiler did not mount actual indirect counts or fabricated GPU visibility.");
                     window.ProfilerModel.GpuReadback = true;
                     break;
@@ -555,7 +564,7 @@ internal sealed class SmokeTest
                     savedFrames = readback.Graph.Frame;
                     window.ProfilerModel.Frozen = true;
                     var noTiming = window.ViewportService.EditableConfig;
-                    noTiming.Profiling = 0; noTiming.Flags &= ~32u;
+                    noTiming.Profiling = 0; noTiming.Flags &= ~160u;
                     window.ViewportService.Submit(noTiming);
                     break;
                 case 37:
@@ -572,7 +581,7 @@ internal sealed class SmokeTest
                     break;
                 case 38:
                     if (window.ProfilerModel.Current is not { } disabled || disabled.Graph.Config != stats.ConfigRevision || disabled.TimingEnabled) { --stage; break; }
-                    Require(!disabled.ReadbackEnabled && disabled.GpuVisible is null && disabled.Passes.All(p => p.Gpu == "N/A"),
+                    Require(!disabled.ReadbackEnabled && disabled.GpuVisible is null && disabled.CpuDetail is null && disabled.Passes.All(p => p.Gpu == "N/A"),
                         "Disabled diagnostics displayed old GPU timing/counts.");
                     window.Docks.CloseDockable(window.Docks.Panel("Profiler"));
                     window.Docks.CloseDockable(window.Docks.Panel("Render Graph"));
@@ -595,7 +604,7 @@ internal sealed class SmokeTest
         NativeMethods.Check(NativeMethods.Create(window.TryGetPlatformHandle()!.Handle,
             options.Backend == "dx12" ? 0u : 1u, options.Validation ? 1u : 0u,
             options.Profiling ? 1u : 0u, options.TargetFps, 0,
-            options.Project, options.Shaders, Path.Combine(options.Output, "startup-close.log"),
+            options.Project, options.Shaders, Path.Combine(options.Output, "startup-close.log"), null,
             out var startupSession, out _));
         NativeMethods.Check(NativeMethods.Destroy(startupSession, out var startupClose));
         Require(startupClose.RemainingBytes == 0 && startupClose.ValidationErrors == 0 && startupClose.WorkerFailed == 0,
